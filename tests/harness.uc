@@ -131,6 +131,13 @@ function summary() {
 	}
 }
 
+// A popen handle whose read gives `text` once and then "", as a pipe at its end does: a reader that
+// loops until "" never ends on a stub that gives the same text on each call.
+function pipe(text, code) {
+	let left = text ?? "";
+	return { read: () => { let r = left; left = ""; return r; }, close: () => code };
+}
+
 return {
 	describe,
 	it,
@@ -142,6 +149,7 @@ return {
 	assert_match,
 	load_with,
 	load_with_fs,
+	pipe,
 	digest,
 	summary,
 };

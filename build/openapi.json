@@ -26735,15 +26735,15 @@
 					},
 					"reload_error": {
 						"type": "string",
-						"description": "reload_failed_restored / reload_failed_unrecovered only. The text of uapi can be followed by the output of the daemon or of the command. That output can quote any value of the config, a write-only key among them. A client must not copy it into a log that others read."
+						"description": "reload_failed_restored / reload_failed_unrecovered only. The text of uapi can be followed by the output of the daemon or of the command, the output of an init script cut to the end that fits in 4096 bytes, from the start of a line, after a line `...`. That output can quote any value of the config, a write-only key among them. A client must not copy it into a log that others read."
 					},
 					"restore_error": {
 						"type": "string",
-						"description": "reload_failed_unrecovered only. Like reload_error, it can quote the output of a command."
+						"description": "reload_failed_unrecovered only. Like reload_error, it can quote the output of a command, cut the same way."
 					},
 					"command_output": {
 						"type": "string",
-						"description": "internal_error only, when a command that uapi ran failed, today `apk add` or `apk del`: the last 4096 bytes of what the command printed, after `...` when it is longer. It is the text of the command, not of uapi. It can quote any value of the config, a write-only key among them, and what a package script prints. A client must not copy it into a log that others read."
+						"description": "internal_error only, when a command that uapi ran failed, today `apk add` or `apk del`: the end of what the command printed that fits in 4096 bytes, from the start of a line when it can, after a line `...` when it printed more. It is the text of the command, not of uapi. It can quote any value of the config, a write-only key among them, and what a package script prints. A client must not copy it into a log that others read."
 					},
 					"service": {
 						"type": "string",
@@ -27007,7 +27007,7 @@
 							"string",
 							"null"
 						],
-						"description": "Null when `update_status` is `ok`. Otherwise the lines that `apk update` printed and that name no URL or only this feed: apk prints the URL of every feed, a token in its path or query among them. The field holds the last 4096 bytes of them, after `...` when they are longer. It is the text of apk, not of uapi. A client must not copy it into a log that others read."
+						"description": "Null when `update_status` is `ok`. Otherwise the lines that `apk update` printed and that name no URL or only this feed: apk prints the URL of every feed, a token in its path or query among them. uapi reads only the last whole lines of the output that fit in 4096 bytes, after a line `...` when apk printed more. It is the text of apk, not of uapi. A client must not copy it into a log that others read."
 					}
 				}
 			},

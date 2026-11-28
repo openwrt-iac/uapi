@@ -235,13 +235,22 @@ t.describe('packages.create_feed writes the feed file', () => {
 			+ '2 unavailable, 0 stale; 10592 distinct packages available');
 		t.assert_deep_equal(s.logged, [ 'uapi-pkg-failure 01hx0000000000000000000000 action=feed_create_update name=extra exit=2' ]);
 	});
+
+	// The read of a long output starts with a line "...", and the lines after it mostly name other feeds.
+	t.it('keeps the mark of a cut output when the filter drops the lines after it', () => {
+		let output = '...\n';
+		for (let i = 0; i < 80; i++) output += sprintf(' [https://other.example/feed%d/TOKEN/packages.adb]\n', i);
+		output += 'WARNING: updating and opening https://example.com/extra: network error\n';
+		let s = create_with(false, () => ({ code: 2, output }));
+		t.assert_equal(s.r.body.update_output, '...\nWARNING: updating and opening https://example.com/extra: network error');
+	});
 });
 
 t.describe('packages gives the output of apk only to the client that sent the write', () => {
 	t.it('answers the output of a failed apk add in command_output', () => {
 		let fsx = { ...fs,
 			open: (path, m) => fs.open((path == '/var/lock/uapi.lock') ? '/tmp/uapi-test-packages.lock' : path, m),
-			popen: () => ({ read: () => 'ethtool: postinst printed SECRET\nERROR: ethtool: script exited with error 1\n', close: () => 1 }),
+			popen: () => t.pipe('ethtool: postinst printed SECRET\nERROR: ethtool: script exited with error 1\n', 1),
 		};
 		let tx = t.load_with_fs(fsx, [ 'transaction' ]);
 		let p = t.load_with({ fs: fsx, transaction: { ...tx, run_bounded: () => ({ code: 0, output: '' }) } },

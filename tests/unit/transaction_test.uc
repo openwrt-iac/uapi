@@ -694,6 +694,17 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 		t.assert_equal(tx.default_reload([ "firewall" ], { ms: 300 }, dir), cmd_output.append("firewall exited with code 3", "firewall: bad rule"));
 	});
 
+	t.it('keeps the last whole lines of the output of a reload that fails', () => {
+		scripts([ "ok" ]);
+		fs.writefile(dir + "/loud", "#!/bin/sh\ni=0\nwhile [ $i -lt 1000 ]; do echo 'loud: line of the output'; i=$((i+1)); done\n"
+			+ "echo 'loud: CAUSE'\nexit 4\n");
+		fs.chmod(dir + "/loud", 0755);
+		let out = cmd_output.for_writer(tx.default_reload([ "loud" ], { ms: 2000 }, dir));
+		t.assert_match(out, /^loud exited with code 4: \.\.\.\nloud: line of the output\n/);
+		t.assert_equal(substr(out, -11), "loud: CAUSE");
+		t.assert_true(length(out) < 4200, sprintf("%d bytes", length(out)));
+	});
+
 	t.it('waits 20 s by default', () => {
 		scripts([ "ok" ]);
 		let budget = {}, start = clock(true);
@@ -1395,6 +1406,13 @@ t.describe('transaction, dnsmasq --test after the reload', () => {
 		} };
 	}
 
+	t.it('quotes the error that dnsmasq stops on, which it prints last', () => {
+		let out = "...\n";
+		for (let i = 0; i < 200; i++) out += "dnsmasq: warning: something odd\n";
+		out += "dnsmasq: bad IP address at line 33 of /var/etc/dnsmasq.conf.main\n";
+		t.assert_equal(tx.dnsmasq_check(fake([ { main: true } ]), [ "dnsmasq" ], () => ({ code: 1, output: out }))(), REFUSED);
+	});
+
 	t.it('runs the command of each instance with --test, after a reload of dnsmasq only', () => {
 		let tests = tester([]);
 		t.assert_equal(tx.dnsmasq_check(fake([ { main: true } ]), [ "dnsmasq" ], tests.run)(), null);
@@ -1430,6 +1448,15 @@ t.describe('transaction, dnsmasq --test after the reload', () => {
 		let tests = tester([ "main" ]);
 		t.assert_equal(tx.dnsmasq_check(fake([ { main: true }, {} ]), [ "dnsmasq" ], tests.run)(), REFUSED);
 		t.assert_equal(length(tests.ran), 1);
+	});
+
+	t.it('keeps the last whole lines of a long output', () => {
+		let r = tx.run_bounded([ "sh", "-c", "i=0; while [ $i -lt 1000 ]; do echo 'dnsmasq: line of the output'; i=$((i+1)); done; "
+		                                     + "echo 'dnsmasq: CAUSE'; exit 1" ], 5000);
+		t.assert_equal(r.code, 1);
+		t.assert_match(r.output, /^\.\.\.\ndnsmasq: line of the output\n/);
+		t.assert_equal(substr(r.output, -15), "dnsmasq: CAUSE\n");
+		t.assert_true(length(r.output) <= 4 + 4096, sprintf("%d bytes", length(r.output)));
 	});
 
 	// A conf-file on a mount that hangs held the locks until uhttpd killed the request at its 60 s

@@ -109,9 +109,17 @@ line keep the text that uapi writes before it, here `network exited with code
 
 When a command that uapi runs fails, today `apk add` or `apk del`, the
 `internal_error` carries its output in `command_output`, and the message keeps
-only the text of uapi, such as `apk add failed (exit 1)`. The field holds the
-last 4096 bytes of the output, after `...` when it is longer, because a command
-prints its cause last. Neither syslog nor `recent_errors` gets it.
+only the text of uapi, such as `apk add failed (exit 1)`. Neither syslog nor
+`recent_errors` gets it.
+
+uapi reads only the end of an output that fits in 4096 bytes, because a command
+prints its cause last and a package script can print without bound. When the
+command printed more, the text starts with a line `...` and then at the start of
+a line. A last line longer than 4096 bytes keeps its end, except in
+`update_output`, which keeps whole lines only. This holds for `command_output`,
+`update_output`, the output of an init script in `reload_error` and
+`restore_error`, and the output of `dnsmasq --test`, whose refusal quotes the
+last line, where dnsmasq prints the error that it stops on.
 
 The unrecovered case adds `restore_error` as well. A restore whose reload had
 not ended when uapi

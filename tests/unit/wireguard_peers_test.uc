@@ -1233,7 +1233,7 @@ t.describe('network.wireguard_peers runtime', () => {
 			push(k.ran, cmd);
 			let iface = match(cmd, /^'wg' 'show' '([^']*)' 'dump' 2>&1$/)?.[1];
 			let out = (iface != null) ? dumps[iface] : null;
-			return { read: () => out ?? "Unable to access interface: No such device\n", close: () => (out != null) ? 0 : 1 };
+			return t.pipe(out ?? "Unable to access interface: No such device\n", (out != null) ? 0 : 1);
 		} }, [ 'wg' ]);
 		k.mod = loadfile('src/resources/network.wireguard_peers.uc')();
 		global.modules.wg = real;

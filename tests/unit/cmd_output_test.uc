@@ -32,21 +32,52 @@ t.describe('cmd_output', () => {
 		t.assert_equal(o.without_output(substr(e, 0, length(e) - 1)), "dnsmasq refuses its config main");
 	});
 
-	t.it('keeps the end of a long output, where a command prints its cause', () => {
+	// Reads `s` in chunks of n bytes, as a pipe gives what the command has written so far.
+	function reader(s, n) {
+		let at = 0;
+		return { read: (want) => { let c = substr(s, at, n ?? want); at += length(c); return c; } };
+	}
+
+	function repeat(s, n) {
 		let out = "";
-		for (let i = 0; i < 5000; i++) out += "a";
-		let r = o.tail(out + "CAUSE");
-		t.assert_equal(length(r), 3 + 4096);
-		t.assert_equal(substr(r, 0, 4), "...a");
-		t.assert_equal(substr(r, -5), "CAUSE");
-		t.assert_equal(o.tail("short"), "short");
-		t.assert_equal(o.tail(null), null);
+		for (let i = 0; i < n; i++) out += s;
+		return out;
+	}
+
+	t.it('reads an output of up to 4096 bytes whole', () => {
+		t.assert_equal(o.read_tail(reader("short\n")), "short\n");
+		let full = repeat("a", 4095) + "\n";
+		t.assert_equal(o.read_tail(reader(full, 1000)), full);
+		t.assert_equal(o.read_tail(reader("")), "");
 	});
 
-	t.it('cuts a long output at the start of a UTF-8 character', () => {
-		let out = "";
-		for (let i = 0; i < 1366; i++) out += "€";
-		t.assert_equal(o.tail(out), "..." + substr(out, 3));
+	t.it('keeps the last whole lines of a long output, where a command prints its cause', () => {
+		let r = o.read_tail(reader(repeat("line of the output\n", 1000) + "ERROR: CAUSE\n", 700));
+		t.assert_match(r, /^\.\.\.\nline of the output\n/);
+		t.assert_equal(substr(r, -13), "ERROR: CAUSE\n");
+		t.assert_true(length(r) <= 4 + 4096, sprintf("%d bytes", length(r)));
+	});
+
+	t.it('keeps a line that starts right where the 4096 bytes start', () => {
+		let last = repeat("y", 4095) + "\n";
+		t.assert_equal(o.read_tail(reader(repeat("x", 10) + "\n" + last)), "...\n" + last);
+	});
+
+	// A filter of lines would keep a URL that the cut left without its scheme, its token included.
+	t.it('drops a line that the cut starts in, so no part of it reaches a body', () => {
+		let r = o.read_tail(reader("WARNING: https://host/" + repeat("S", 5000) + "/packages.adb: error\nend\n", 999));
+		t.assert_equal(r, "...\nend\n");
+	});
+
+	t.it('keeps the end of a last line longer than the bound, unless the caller asks for whole lines', () => {
+		let line = "Error: " + repeat("S", 5000) + "CAUSE";
+		t.assert_equal(o.read_tail(reader(line)), "...\n" + substr(line, -4096));
+		t.assert_equal(o.read_tail(reader(line), true), "...\n");
+	});
+
+	t.it('cuts a long line at the start of a UTF-8 character', () => {
+		let line = repeat("€", 1366);
+		t.assert_equal(o.read_tail(reader(line)), "...\n" + substr(line, 3));
 	});
 
 	t.it('leaves a text without output and a value that is not a string as they are', () => {
