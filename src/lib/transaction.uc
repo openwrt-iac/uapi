@@ -97,6 +97,17 @@ function now_ms() {
 // outlives exec, so a script that runs `x & wait` hung. Without one it waits only for the shell
 // that puts the reloads in the background. uapi reads the file through /proc, because the shell
 // moves the offset of the descriptor that both hold. `budget` is shared by the reloads of a request.
+// A process that a command leaves behind, such as the wget of a killed apk or a daemon that an init
+// script starts, shares the offset of the output file and writes at it, so the read takes an open
+// file of its own.
+function read_output(f, whole_lines) {
+	let h = fs.open("/proc/self/fd/" + f.fileno(), "r");
+	if (h == null) return "";
+	let s = cmd_output.read_tail(h, whole_lines);
+	h.close();
+	return s;
+}
+
 // `action` is reload unless the recovery of dnsmasq runs its stop or its start.
 function default_reload(services, budget, init_dir, action) {
 	action ??= "reload";
@@ -144,7 +155,7 @@ function default_reload(services, budget, init_dir, action) {
 		pop(done);
 		let k = length(done);
 		if (k > 0 && done[k - 1] != "0")
-			err = cmd_output.append(sprintf("%s exited with code %s", services[k - 1], done[k - 1]), trim(read(files[k - 1])));
+			err = cmd_output.append(sprintf("%s exited with code %s", services[k - 1], done[k - 1]), trim(read_output(files[k - 1])));
 		else if (k == n)
 			break;
 		else if (now_ms() >= budget.until)
@@ -222,7 +233,7 @@ const DNSMASQ_TEST_MS = 10000;
 // raises when fork fails, after the commit, where a throw would skip the restore. The SIGCHLD that
 // system() blocks stays blocked after the exec: dnsmasq --test starts no child, and apk update
 // reaps its wget with waitpid(), which the mask does not stop.
-function run_bounded(argv, timeout_ms) {
+function run_bounded(argv, timeout_ms, whole_lines) {
 	let out = fs.mkstemp("uapi-run");
 	if (out == null) return { code: -1, output: "cannot create a file for its output" };
 	let code = null;
@@ -232,8 +243,7 @@ function run_bounded(argv, timeout_ms) {
 		out.close();
 		return { code: -1, output: e.message };
 	}
-	out.seek(0);
-	let output = out.read("all") ?? "";
+	let output = read_output(out, whole_lines);
 	out.close();
 	return { code, output };
 }
@@ -267,8 +277,9 @@ function dnsmasq_check(conn, services, run) {
 			else if (r.code == -1)
 				return sprintf("dnsmasq --test could not run on its config %s: %s", name, r.output);
 			else if (r.code != 0)
+				// dnsmasq prints the error that it stops on last, after its warnings.
 				return cmd_output.append(sprintf("dnsmasq refuses its config %s", name),
-				                         replace(split(trim(r.output), "\n")[0], /^dnsmasq: /, ""));
+				                         replace(split(trim(r.output), "\n")[-1], /^dnsmasq: /, ""));
 		}
 		return unverified;
 	};

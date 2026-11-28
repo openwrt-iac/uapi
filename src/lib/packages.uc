@@ -14,7 +14,7 @@ function apk_exec(args) {
 	let p = fs.popen(cmd, "r");
 	if (p == null) return { ok: false, exit_code: -1,
 	                        output: sprintf("could not exec apk %s", args) };
-	let output = p.read("all") ?? "";
+	let output = cmd_output.read_tail(p);
 	let exit_code = p.close();
 	return { ok: exit_code == 0, exit_code: exit_code, output: trim(output) };
 }
@@ -27,7 +27,7 @@ function apk_exec(args) {
 // apk writes each index through a temporary file, so a kill keeps the previous one. apk add and
 // del are not killed: a kill in the middle of an install leaves a package half done.
 function apk_update(budget_s) {
-	let r = transaction.run_bounded([ "apk", "--timeout", sprintf("%d", budget_s), "update" ], budget_s * 1000);
+	let r = transaction.run_bounded([ "apk", "--timeout", sprintf("%d", budget_s), "update" ], budget_s * 1000, true);
 	return { ok: r.code == 0, exit_code: r.code, output: trim(r.output), killed: r.code == -9 };
 }
 
@@ -152,7 +152,7 @@ function install_handler(ctx, body) {
 	if (!r.exec.ok) {
 		audit_apk_failure(ctx, "install", name, r.exec);
 		return errors.error(ctx, "internal_error", sprintf("apk add failed (exit %d)", r.exec.exit_code),
-		                    { command_output: cmd_output.tail(r.exec.output) });
+		                    { command_output: r.exec.output });
 	}
 	let info = info_one(name);
 	if (!info)
@@ -176,7 +176,7 @@ function remove_handler(ctx, name) {
 	if (!r.exec.ok) {
 		audit_apk_failure(ctx, "remove", name, r.exec);
 		return errors.error(ctx, "internal_error", sprintf("apk del failed (exit %d)", r.exec.exit_code),
-		                    { command_output: cmd_output.tail(r.exec.output) });
+		                    { command_output: r.exec.output });
 	}
 	return errors.no_content(ctx);
 }
@@ -276,7 +276,7 @@ function create_feed_handler(ctx, body) {
 		update_status = r.update.killed
 			? sprintf("apk update did not finish within %d s and was killed", ctx.limits.reload_budget_s)
 			: sprintf("apk update failed (exit %d)", r.update.exit_code);
-		update_output = cmd_output.tail(own_feed_lines(r.update.output, url));
+		update_output = own_feed_lines(r.update.output, url);
 	}
 	return errors.ok(ctx, { id: name, managed: true, name: name,
 	                        filename: name + ".list", url: url, enabled: true,

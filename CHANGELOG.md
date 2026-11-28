@@ -23,7 +23,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A failed `apk add` or `apk del` answers the output of apk in
   `command_output`**, a new extension field of `internal_error`, and a feed
   create whose `apk update` fails answers it in `update_output`, without the
-  lines that name another feed. Each holds the last 4096 bytes of the output.
+  lines that name another feed. Each holds the end of the output that fits in
+  4096 bytes.
   The message and `update_status` keep only the text of uapi, such as `apk add
   failed (exit 1)`, and no longer point to syslog. Neither does the message of a
   failed password set, whose syslog line holds only the exit code. (#491)
@@ -39,6 +40,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `uapi_requests_total` counts it under the `token_id` of its token, the ACCESS
   and `uapi-insecure-bypass` lines log it as any other request, and the read of
   what is left of its body keeps the deadline of `config limits`. (#494)
+- **The request process no longer reads the whole output of `apk add`, `apk
+  del`, `apk update`, `dnsmasq --test` or a failed init script into memory.** It
+  keeps the end that fits in 4096 bytes, after a line `...` when the command
+  printed more, which `command_output`, `update_output` and `reload_error`
+  quote. A package script that printed megabytes made the request process hold
+  all of it, on a router with little RAM. The refusal of `dnsmasq --test` now
+  quotes the last line of its output, where dnsmasq prints the error that it
+  stops on. (#495)
 
 ### Security
 

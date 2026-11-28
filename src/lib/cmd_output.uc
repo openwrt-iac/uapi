@@ -38,16 +38,28 @@ function without_output(s) {
 	return unmarked(out);
 }
 
-// A body keeps the end of an output, where a command prints its cause: a package script can print a
-// lot, and a client can put the whole field in the context of a model.
+// A command can print without bound, a package script among them, and the request process runs on a
+// router with little RAM, so a read keeps the last MAX_OUTPUT bytes, where a command prints its cause,
+// from the start of a line, after a line "..." that no filter of lines drops. A client can also put
+// the whole field in the context of a model. A caller that filters lines asks for whole lines only:
+// the end of a line longer than the bound, such as a URL without its scheme, would pass its filter.
 const MAX_OUTPUT = 4096;
 
-function tail(s) {
-	if (type(s) != "string" || length(s) <= MAX_OUTPUT) return s;
-	// A cut inside a UTF-8 sequence would make the body hold text that is not UTF-8.
-	let cut = length(s) - MAX_OUTPUT;
-	while (cut < length(s) && (ord(s, cut) & 0xC0) == 0x80) cut++;
-	return "..." + substr(s, cut);
+function read_tail(f, whole_lines) {
+	let kept = "", total = 0;
+	for (let chunk = f.read(65536); length(chunk) > 0; chunk = f.read(65536)) {
+		total += length(chunk);
+		kept = substr(kept + chunk, -(MAX_OUTPUT + 1));
+	}
+	if (total <= MAX_OUTPUT) return kept;
+	let start = index(kept, "\n") + 1;
+	if (start == 0) {
+		if (whole_lines) return "...\n";
+		// A cut inside a UTF-8 sequence would make the body hold text that is not UTF-8.
+		start = 1;
+		while (start < length(kept) && (ord(kept, start) & 0xC0) == 0x80) start++;
+	}
+	return "...\n" + substr(kept, start);
 }
 
-return { append, for_writer, without_output, tail };
+return { append, for_writer, without_output, read_tail };
