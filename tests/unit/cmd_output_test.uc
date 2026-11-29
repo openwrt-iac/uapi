@@ -8,6 +8,24 @@ t.describe('cmd_output', () => {
 		t.assert_equal(o.without_output(e), "dnsmasq exited with code 1");
 	});
 
+	t.it('drops the output when its mark cannot get an id, since a throw after a commit skips the restore', () => {
+		let real_ids = global.modules.ids, real = global.modules.cmd_output, fresh;
+		global.modules.ids = { ...real_ids, new_ulid: () => die("ids.read_random: could not open /dev/urandom") };
+		delete global.modules.cmd_output;
+		try {
+			fresh = require('cmd_output');
+		} catch (e) {
+			global.modules.ids = real_ids;
+			global.modules.cmd_output = real;
+			die(e);
+		}
+		global.modules.ids = real_ids;
+		global.modules.cmd_output = real;
+		let e = fresh.append("firewall exited with code 1", "SECRET");
+		t.assert_equal(fresh.for_writer(e), "firewall exited with code 1");
+		t.assert_equal(fresh.without_output(e), "firewall exited with code 1");
+	});
+
 	t.it('keeps the marks through a nested error, and removes each output', () => {
 		let e = o.append("fw exited with code 2", "SECRET1") + "; reload during restore failed: "
 		        + o.append("fw exited with code 3", "SECRET2\nmore");
@@ -73,6 +91,13 @@ t.describe('cmd_output', () => {
 		let line = "Error: " + repeat("S", 5000) + "CAUSE";
 		t.assert_equal(o.read_tail(reader(line)), "...\n" + substr(line, -4096));
 		t.assert_equal(o.read_tail(reader(line), true), "...\n");
+	});
+
+	t.it('keeps the end of a long last line that ends with a newline or an empty line', () => {
+		let line = "Error: " + repeat("S", 5000) + "CAUSE";
+		t.assert_equal(o.read_tail(reader(line + "\n")), "...\n" + substr(line + "\n", -4096));
+		t.assert_equal(o.read_tail(reader(line + "\n\n")), "...\n" + substr(line + "\n\n", -4096));
+		t.assert_equal(o.read_tail(reader(line + "\n"), true), "...\n");
 	});
 
 	t.it('cuts a long line at the start of a UTF-8 character', () => {

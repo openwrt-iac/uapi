@@ -370,6 +370,11 @@ Specifically NOT logged:
   `restore_error` or the message of `recover_failed`. The
   `uapi-reload-failure` and `uapi-dnsmasq-recovery` lines, and `recent_errors`
   of `/uapi/diagnostics`, keep only the text that uapi writes.
+- The output of apk, which quotes what the scripts of a package print, and the
+  message of an error of the interpreter, which can quote the value that it
+  failed on. The `uapi-pkg-failure` line keeps the action, the name and the
+  exit code. The `uapi-internal` line keeps the message of an error that uapi
+  raises with its own text, and only the type and the place of any other.
 - Cleartext token values.
 - Cleartext passwords (the `system/password` endpoint audit-logs the user
   name and request id, never the password).
