@@ -17,7 +17,9 @@ on:
     # this a patch on an old major reached its tag having never been built: the tag run is
     # the first CI it sees, and by then the tag exists.
     # `v3`, the 3.x line, rides the push trigger too, so every merge into it warms its caches.
-    branches: [main, v3, 'release/*.x']
+    # So does `next`, the branch of the next minor, so each rebase of it gets a run before a
+    # release is cut from it. It saves no cache: its PRs restore the caches of main.
+    branches: [main, next, v3, 'release/*.x']
     tags: ['v*']
   pull_request:
   workflow_dispatch:

@@ -46,7 +46,8 @@ the snapshot SDKs against a candidate without tagging:
 gh workflow run ci.yml --ref main
 ```
 
-Use `--ref v3` before a 3.x release. This fires the
+Use `--ref v3` before a 3.x release, and the name of a maintenance line
+before one of its patches. This fires the
 `unit + lint + integration + package + verify-arch-build`
 chain of a tag push, minus `release-apk`, which publishes, and minus the
 signature check of `package`, which runs only on a tag ref.
@@ -104,12 +105,107 @@ Record the outcome even when it is empty. "Swept, nothing eligible" is worth
 saying, because the next reader cannot tell a sweep that found nothing from a
 sweep that never happened.
 
+## Release lines and calendar
+
+Three kinds of branch carry the releases of the current major:
+
+- **`main` carries the latest minor and its patches.** A PR targets `main`
+  when a patch can carry it: a bug fix or a security fix with no surface
+  change, docs, tests, or CI that changes no artifact. A patch is tagged on
+  `main` when a fix must ship, with no calendar.
+- **`next` prepares the next minor.** A PR targets `next` when a patch cannot
+  carry it: an addition to the wire surface, any other change that
+  `docs/versioning.md` puts in a minor, or a refactor. So `main` can take a
+  patch at any time.
+- **A maintenance line, `release/<major>.<minor>.x`, carries the patches of
+  a minor that a release of OpenWrt ships.** See the section below.
+
+When a security fix needs a new field, the fix goes to `main` without the
+field if it can, and the field goes to `next`. If the fix cannot work without
+the field, both ship from `main` as a minor out of the calendar, with the
+checks of a minor (see Calendar). Then rebase `next` onto `main`, and the next
+minor of the calendar takes the number after it.
+
+`next` has the same required checks as `main`. Its ruleset is a copy of the
+one of `main`, named `next: required checks`, with the repository admin role
+as bypass actor, as for a major preparation branch (below). This lets an admin
+push the rebases.
+
+After each merge into `main`, rebase `next` onto `main`, then rebase each open
+PR on `next` onto it. `CHANGELOG.md` is where the conflicts come: the entries
+of a patch stay in its section, and the entries of `next` stay under
+`## [Unreleased]`. Git can also move an entry of `next` into the section of a
+new patch with no conflict, when the entry sits below the place where that
+section starts. So after the rebase, check that each entry of `next` is still
+under `## [Unreleased]`. For `next`, `scripts/changelog-missing.sh` counts
+only the entries of that section.
+
+### Calendar
+
+A minor ships once a month, on the first Monday, from `next`. If no PR merged
+into `next` since the last minor, that month has no minor. The calendar
+started with 4.1.0.
+
+On the Thursday before, cut the release branch from `next` and open the
+release PR. PRs on `next` wait for the tag. Before the tag:
+
+1. Install the APK of the release PR on a test box, and try each change of
+   the section there.
+2. The maintainers of the Terraform provider and uapi-mcp run their checks
+   against that APK.
+3. Review the series of PRs since the last minor, and the whole diff of the
+   release PR against `main`. A conflict that a rebase of `next` resolved
+   reaches `main` through no other PR.
+
+### A minor from `next`
+
+1. Rebase `next` onto `main`.
+2. Cut `release/v<version>` from `next`, and follow the release flow below.
+   The release PR targets `main`. Its rebase merge puts the commits of `next`
+   and the release commit on `main`.
+3. After the merge, rebase `next` onto `main`, as after any merge into
+   `main`. The rebase merge gave the commits new hashes, and git skips them
+   because their patches are already on `main`. Do not reset `next` to
+   `main`: a reset drops a PR that merged into `next` after the cut.
+
+### The maintenance line of a minor that OpenWrt ships
+
+The `openwrt-XX.YY` branches of openwrt/packages take only bug and security
+fixes: no new package, and no major upgrade of a package (Release Branches in
+the `CONTRIBUTING.md` of openwrt/packages). When OpenWrt cuts such a branch,
+the minor that the master branch of openwrt/packages carries stays in that
+release of OpenWrt. Its users never get the next minor, so uapi gives that
+minor its patches while OpenWrt supports the release.
+
+- While that minor is the latest, `main` carries its patches.
+- When the next minor merges into `main`, cut `release/<major>.<minor>.x`
+  from the last commit of the old minor on `main`. That commit is the parent
+  of the first commit that the release PR of the next minor put on `main`, so
+  the line can also be cut later. Its ruleset is a copy of the one of `main`,
+  with no bypass actor.
+- The first PR on the line makes its `ci.yml` build and test with the SDK and
+  the image of that release of OpenWrt, in place of OpenWrt main, as the
+  `ci.yml` of `v3` does for 25.12. Without it, a patch reaches the OpenWrt
+  branch with no build and no test on that release.
+- A fix lands on `main` first. A second PR carries it to the line when the
+  bug is there too, and its entry follows the rule of a carried change (see
+  Changelog).
+- Tag the patches of the line on the line. After each tag, copy its section
+  into the `CHANGELOG.md` of `main`. Unlike for the line of an old major
+  (below), the entries of `main` stay under `## [Unreleased]`: the fix also
+  ships in the next patch of `main`, and its notes must name it. Then a PR on
+  the `openwrt-XX.YY` branch of openwrt/packages updates uapi to the patch.
+- `release-apk` marks a release Latest only when its version is the highest,
+  so a patch of the line does not take the mark, and the org feed keeps the
+  latest minor. The users of that release of OpenWrt get the patch from the
+  feed of OpenWrt.
+
 ## Major preparation branch
 
 A major's breaking work lands on a preparation branch cut from `main` (`v4`
 for 4.x), not on `main` itself. Breaking-change PRs target the preparation
-branch. Additive and internal PRs keep targeting `main` and can ship in
-minors while the major is in flight.
+branch. Additive PRs keep targeting `next`, and fixes `main`, so minors
+and patches keep shipping while the major is in flight.
 
 - The preparation branch carries the same required checks as `main`: `unit`,
   `lint`, `integration`, `entry` and `package`, with the branch up to date
@@ -173,17 +269,21 @@ path the maintainer uses to dogfood the RC on the live router.
 
 Per-release steps (operator does these in order). A 3.x release takes the
 same steps on `v3`: its PR targets `v3`, its tag goes on `v3`, and each step
-that names `main` names `v3` for it.
+that names `main` names `v3` for it. A patch of a maintenance line takes them
+on its branch the same way.
 
-1. **Cut a release branch**, `release/v<version>`. For a major, do the
-   downstream review above first.
+1. **Cut a release branch**, `release/v<version>`: from `main` for a patch,
+   and from `next` for a minor (see Release lines and calendar). For a major,
+   do the downstream review above first.
 2. **Update `VERSION`** to the target value. **Regenerate** the OpenAPI:
    `make openapi`. Commit.
 3. **Close the changelog section.** Run `scripts/changelog-missing.sh
    <previous-tag> <line>`, where `<line>` is the branch that the release is
-   tagged on (`main` for 4.x, `v3` for 3.x), and fix whatever it lists. On
+   tagged on (`main` for 4.x, the maintenance line for one of its patches,
+   `v3` for 3.x), and fix whatever it lists. On
    that branch itself the script takes it as the default, and on a topic
-   branch it refuses to guess. Then rename `## [Unreleased]`
+   branch it refuses to guess. For a minor, run it again with the tag of the
+   previous minor and `next`. Then rename `## [Unreleased]`
    to `## [x.y.z] - <date>`, and put an empty `## [Unreleased]` above it. The
    release PR takes the `changelog-not-needed` label, because it moves
    entries rather than adds one. Commit.
@@ -199,7 +299,8 @@ that names `main` names `v3` for it.
    p99; it does not gate, because no
    baseline is committed. Read the numbers in the run log or the `bench-run`
    artifact if a release is expected to move latency.
-6. **Merge** into `main` for 4.x, or into `v3` for 3.x.
+6. **Merge** into `main` for 4.x, into the maintenance line for one of its
+   patches, or into `v3` for 3.x.
 7. **Sign and push the tag**:
    ```
    git tag -s v2.0.0 -m "v2.0.0"
@@ -244,7 +345,8 @@ that names `main` names `v3` for it.
     feed and the site serve the release with the mark, so a 3.x release with
     it puts 3.x on the feed in place of 4.x. If the 3.x release took the
     mark, run `gh release edit <4.x-tag> --latest` and then the `publish.yml`
-    run above.
+    run above. After a patch of a maintenance line, check the same for the
+    latest minor.
 
 ## Reproducible builds
 
@@ -333,14 +435,16 @@ entry carries the real number.
 
 **At release time,** `scripts/changelog-missing.sh <previous-tag> <line>`
 lists every PR merged into `<line>` since that tag that has neither an entry
-nor the label: `main` for 4.x, `v3` for 3.x. It must print nothing. Step 3
+nor the label: `main` for 4.x, plus `next` for a minor, `release/X.Y.x` for a
+maintenance line, and `v3` for 3.x. It must print nothing. Step 3
 above then turns `## [Unreleased]` into the release section, and
 `scripts/release-notes.sh` makes that section the GitHub Release body.
 
-**A change carried between `main` and `v3`** has a PR on each branch, and its
-entry keeps the number of the `main` PR at its end:
-`(#<v3 PR>) (#<main PR>)`. When the `v3` PR merges first, the `main` number
-joins the entry where the 3.x section is copied into `main`. The sweep of each
+**A change carried between `main` and a maintenance line** (`v3`, or a line
+such as `release/4.1.x`) has a PR on each branch, and its entry keeps the
+number of the `main` PR at its end: `(#<line PR>) (#<main PR>)`. When the PR of
+the line merges first, the `main` number joins the entry where the section of
+the line is copied into `main`. The sweep of each
 branch then finds its own PR, and the sweep of `main` still finds it after the
 copied section replaces the entry in its `[Unreleased]`.
 
@@ -360,8 +464,9 @@ Before tagging:
 - [ ] `VERSION` matches the target tag.
 - [ ] `build/openapi.json`'s `info.version` matches (`make openapi-check`).
 - [ ] `scripts/changelog-missing.sh <previous-tag> <line>` prints nothing
-  (`main` for 4.x, `v3` for 3.x), and `## [Unreleased]` is renamed to this
-  version.
+  (`main` for 4.x, the maintenance line for one of its patches, `v3` for
+  3.x). For a minor, it also prints nothing with the tag of the previous minor
+  and `next`. `## [Unreleased]` is renamed to this version.
 - [ ] Any version number a doc announced ahead of time now matches reality.
   `docs/deprecations.md` carries a target release in its "Deprecated since"
   column before that release exists, and the roadmap names target versions
@@ -372,13 +477,14 @@ Before tagging:
 - [ ] `make test coverage` green.
 - [ ] CI green on the branch being tagged, for the exact commit that will be
   tagged.
-  `main` for 4.x, `v3` for 3.x, `release/<major>.<minor>.x` for a patch on an
-  older major. All three are built on push.
+  `main` for 4.x, `release/<major>.<minor>.x` for a patch of a maintenance
+  line, `v3` for 3.x. All three are built on push, and `next` too.
 - [ ] `.github/release-signers.asc` contains your GPG public key block.
 - [ ] For 4.x: the netifd floor in `build/openwrt/uapi/Makefile` is above
   the netifd of the `openwrt-25.12` branch of OpenWrt (`docs/packaging.md`,
   The netifd floor).
-- [ ] `gh workflow run ci.yml --ref main` green (`--ref v3` for 3.x) -
+- [ ] `gh workflow run ci.yml --ref main` green (`--ref v3` for 3.x, the
+  maintenance line for one of its patches) -
   validates the per-arch SDKs via `verify-arch-build` without consuming a
   tag.
 
@@ -391,7 +497,8 @@ After tagging, before announcing:
       openwrt-iac/openwrt-iac.github.io` (or wait for the nightly schedule) and
       confirm
       `apk update` against `openwrt-iac.github.io/feed/...` finds the new
-      version. For an RC or a 3.x release after 4.0.0,
+      version. For an RC, a 3.x release after 4.0.0, or a patch of a
+      maintenance line,
       confirm the opposite instead, that `apk policy uapi` still offers the
       release that the feed served before (step 10 above). The aggregator
       takes only the stable release marked Latest, so an RC or a 3.x release

@@ -79,8 +79,13 @@ on its last release rather than upgrading.
 
 | Version | Supported |
 |---|---|
-| Current major, latest minor | Security and functional fixes |
+| Current major, latest minor | Security and bug fixes |
+| A minor that a release of OpenWrt ships | Security and bug fixes while OpenWrt supports that release |
 | Previous major, last release | Security fixes for 6 months after the current major went stable |
 | Anything older | Not supported |
 
-A security fix for the previous major ships as a patch on its own line.
+A release of OpenWrt keeps the minor of uapi that it ships, because its
+package branch takes only fixes. Its row applies also when that minor belongs
+to the previous major. A fix for that minor ships from `main` while it is the
+latest minor, and after that as a patch on its own line. A security fix for
+the previous major ships as a patch on its own line.

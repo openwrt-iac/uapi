@@ -69,8 +69,8 @@ semver impact of a change. These rules decide what the change must carry.
 - **A wire change** is any change to a path, method, field, type, default,
   status, error code, header, scope, ETag, or the spellings that a value
   accepts.
-- **A breaking change goes to the branch of the next major only** (today
-  `main`, which carries 4.x, while `v3` carries the 3.x fixes). It needs its
+- **A breaking change goes to the preparation branch of the next major
+  only**, never to `main` or `next` (`docs/release-process.md`). It needs its
   issue, a section in the migration doc of the major, and a CHANGELOG entry
   that starts with `BREAKING:`. A removal or a rename of a field, a query
   parameter or a path that the current major still serves also needs a
@@ -161,9 +161,12 @@ which.
 Every change lands via a PR, in every repo of the `openwrt-iac` org. Never push
 to `main`, even when CI passes locally. Cut a branch (`release/v<version>` for a
 release, else `feat/<topic>` or `fix/<topic>`), push it, open the PR with `gh pr
-create --base main`, wait for CI to pass, and merge only when explicitly told.
-Force-with-lease is allowed on the branch, never on `main`. Tag only when
-explicitly told: a signed annotated tag, after the merge.
+create --base <line>`, wait for CI to pass, and merge only when explicitly told.
+The line is `main` for what a patch can carry and `next` for the rest.
+`docs/release-process.md` (Release lines and calendar) has the rule, and the
+carry of a fix to a maintenance line. Force-with-lease is allowed on the
+branch, never on `main`. Tag only when explicitly told: a signed annotated tag,
+after the merge.
 
 **Every PR body answers three questions.** These are not a checklist to tick;
 each one has caught a real defect that CI could not, so answer them with
@@ -215,7 +218,7 @@ the `changelog-not-needed` label, and a released section is never edited.
 | Operator installation (apk feed, token mint, first-token walkthrough) | `docs/installation.md` | Helping an operator install or troubleshoot a fresh install. |
 | Semver mapping, non-breaking vs breaking changes, OpenAPI spec versioning, schema annotations | `docs/versioning.md` | Cutting a release, naming a deprecation, considering whether a change is patch / minor / major. |
 | ucode quirks that have cost CI iterations | `docs/ucode-quirks.md` | Designing a new module; before assuming standard language behavior. |
-| Release process (signed tags, multi-arch build, feed publication), changelog rules | `docs/release-process.md` | Cutting a tag, writing a changelog entry, or troubleshooting a release workflow. |
+| Release lines (`main`, `next`, maintenance lines), monthly minor calendar, release process (signed tags, multi-arch build, feed publication), changelog rules | `docs/release-process.md` | Choosing the base of a PR, cutting a tag, writing a changelog entry, or troubleshooting a release workflow. |
 | Lock-state audit (covers all 62 sites, checked by `make lint-lock-audit`) | `docs/lock-state-audit.md` | Adding a new code path that acquires a lock or opens a long-held fd. |
 | Migration v1 to v2 (rename map, breaking changes) | `docs/migration-v1-to-v2.md` | Supporting operators upgrading across the v2 boundary. |
 | Migration v2 to v3 (removals, the `/api/v3` prefix, schema split) | `docs/migration-v2-to-v3.md` | Supporting operators upgrading across the v3 boundary. |

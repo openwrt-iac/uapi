@@ -77,8 +77,9 @@ agent:
 - [Code and documentation style](CLAUDE.md#code-and-documentation-style): the
   bar for each comment, helper and test, and the style of code, docs and
   commits.
-- [Branch + PR workflow](CLAUDE.md#branch--pr-workflow): the branch, the three
-  questions that each PR body answers, and the changelog entry.
+- [Branch + PR workflow](CLAUDE.md#branch--pr-workflow): the branch, the base
+  of the PR (`main` or `next`), the three questions
+  that each PR body answers, and the changelog entry.
 
 In addition:
 
