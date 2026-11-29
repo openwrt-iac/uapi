@@ -23,6 +23,7 @@ const KNOWN_PATHS = {
 	"dhcp": true,
 	"dhcp:hosts": true,
 	"dhcp:domains": true,
+	"dhcp:cnames": true,
 	"dhcp:leases": true,
 	"dhcp:servers": true,
 	"dhcp:dnsmasq": true,

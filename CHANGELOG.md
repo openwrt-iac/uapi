@@ -20,6 +20,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`dhcp/domains` models the local DNS records of `config domain`**, LuCI's
   Hostnames: `name`, `ip` and `instance`. A write reloads dnsmasq and unbound
   while procd runs them. The scope is `dhcp:domains`. (#487) (#498) (#500)
+- **`dhcp/cnames` models the aliases of `config cname`**, LuCI's CNAME tab:
+  `cname`, `target` and `instance`. A write reloads dnsmasq and unbound while
+  procd runs them, and refuses a wildcard `cname`, which dnsmasq answers only in
+  an `auth-zone`, and an alias that another section gives to the same dnsmasq
+  instance. The scope is `dhcp:cnames`.
 - **A failed `apk add` or `apk del` answers the output of apk in
   `command_output`**, a new extension field of `internal_error`, and a feed
   create whose `apk update` fails answers it in `update_output`, without the
