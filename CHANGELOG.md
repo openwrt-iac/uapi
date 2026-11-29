@@ -24,7 +24,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `cname`, `target` and `instance`. A write reloads dnsmasq and unbound while
   procd runs them, and refuses a wildcard `cname`, which dnsmasq answers only in
   an `auth-zone`, and an alias that another section gives to the same dnsmasq
-  instance. The scope is `dhcp:cnames`.
+  instance. The scope is `dhcp:cnames`. (#499)
 - **A failed `apk add` or `apk del` answers the output of apk in
   `command_output`**, a new extension field of `internal_error`, and a feed
   create whose `apk update` fails answers it in `update_output`, without the
