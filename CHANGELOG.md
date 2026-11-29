@@ -6,6 +6,22 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-01
+
+This release adds `dhcp/domains` and `dhcp/cnames`, the cause of a failed
+reload in `recent_errors`, and the output of apk in the answer to a failed
+package write. It also keeps the output of commands and the messages of
+interpreter errors out of syslog and the diagnostics ring, because they can
+quote config values. A write of `dhcp/hosts` now refuses a `name` that ends
+with a dot, because unbound does not start with the record that it makes from
+it, and its `instance` carries `x-uapi-clear-on-omit`, so that a client can
+remove it. On OpenWrt main, a write that restarts unbound no longer fails
+while procd restarts it. Upgrade every 4.0.x install. uapi-mcp shows the new
+fields from 4.0.1.
+
+From this release, a minor ships on the first Monday of a month, and a fix
+ships as a patch when it is ready.
+
 ### Added
 
 - **`recent_errors` of `/uapi/diagnostics` keeps the cause of a failed
