@@ -95,6 +95,14 @@ t.describe('dhcp/cnames names', () => {
 		t.assert_equal(r.body.errors[0].field, 'target');
 	});
 
+	t.it('refuses a label of more than 63 characters, with which dnsmasq does not start', () => {
+		let label = (n) => replace(sprintf("%0" + n + "d", 0), /0/g, "a");
+		t.assert_equal(h.create(box(), ctx, { id: 'c', cname: label(63) + '.lan', target: 'nas.' + label(63) }).status, 200);
+		let r = h.create(box(), ctx, { id: 'c', cname: label(64) + '.lan', target: 'nas.' + label(64) });
+		t.assert_equal(r.status, 422);
+		t.assert_deep_equal(fields(r.body.errors), [ "cname:out_of_range", "target:out_of_range" ]);
+	});
+
 	t.it('keeps a stored wildcard that a LuCI save wrote, and takes a write of another field', () => {
 		let c = box({ c: { '.type': 'cname', '.anonymous': false, cname: '*.nas.lan', target: 'nas.lan' } });
 		t.assert_equal(h.get_one(c, ctx, 'c').body.cname, '*.nas.lan');
@@ -127,6 +135,11 @@ t.describe('dhcp/cnames duplicate alias', () => {
 	t.it('takes the same alias for two different instances', () => {
 		let r = h.create(box(other('www.lan', 'guest')), ctx, { id: 'c', cname: 'www.lan', target: 'nas.lan', instance: 'main' });
 		t.assert_equal(r.status, 200);
+	});
+
+	t.it('does not count a section without target, which dnsmasq.init skips', () => {
+		let c = box({ o: { '.type': 'cname', '.anonymous': false, cname: 'www.lan' } });
+		t.assert_equal(h.create(c, ctx, { id: 'c', cname: 'www.lan', target: 'nas.lan' }).status, 200);
 	});
 
 	t.it('does not count the section that a PATCH changes', () => {

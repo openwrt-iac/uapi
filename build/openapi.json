@@ -37920,14 +37920,14 @@
 							"string",
 							"null"
 						],
-						"description": "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes letters, digits, underscores, dashes and dots, in the shape of LuCI's `hostname` datatype. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A read gives any single word. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it."
+						"description": "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes letters, digits, underscores, dashes and dots, in the shape of LuCI's `hostname` datatype. A label of more than 63 characters is an error of the section, as in LuCI's form, because dnsmasq does not start with it. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A read gives any single word. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it. A section without `target` gives no alias, as dnsmasq.init skips it."
 					},
 					"target": {
 						"type": [
 							"string",
 							"null"
 						],
-						"description": "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype, and a read gives any single word. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`."
+						"description": "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype, and a read gives any single word. A label of more than 63 characters is an error of the section, because dnsmasq does not start with it. LuCI's form takes it here. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`."
 					},
 					"instance": {
 						"type": [
@@ -37964,7 +37964,7 @@
 							"null"
 						],
 						"pattern": "^([a-zA-Z0-9_]+|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z0-9]\\.?)$",
-						"description": "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes letters, digits, underscores, dashes and dots, in the shape of LuCI's `hostname` datatype. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A read gives any single word. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it."
+						"description": "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes letters, digits, underscores, dashes and dots, in the shape of LuCI's `hostname` datatype. A label of more than 63 characters is an error of the section, as in LuCI's form, because dnsmasq does not start with it. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A read gives any single word. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it. A section without `target` gives no alias, as dnsmasq.init skips it."
 					},
 					"target": {
 						"type": [
@@ -37972,7 +37972,7 @@
 							"null"
 						],
 						"pattern": "^([a-zA-Z0-9_]+|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z0-9]\\.?)$",
-						"description": "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype, and a read gives any single word. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`."
+						"description": "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype, and a read gives any single word. A label of more than 63 characters is an error of the section, because dnsmasq does not start with it. LuCI's form takes it here. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`."
 					},
 					"instance": {
 						"type": [

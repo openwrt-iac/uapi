@@ -45,9 +45,11 @@ echo "$out"
 echo "$out" | grep -q 'canonical name = uapitarget2.lan' || fail "dnsmasq does not answer the new target"
 echo "$out" | grep -q '192.168.1.70' && fail "dnsmasq still answers the old target"
 
-echo "--- a value that dnsmasq would read differently answers 422 ---"
+echo "--- a value that dnsmasq would read differently or not start with answers 422 ---"
+long=$(printf '%064d' 0 | tr 0 a)
 for body in '{"cname": "*.uapialias.lan"}' '{"cname": ".uapialias.lan"}' '{"cname": "a.lan,b.lan"}' \
-	'{"target": "uapitarget2.lan,300"}' '{"cname": "two words"}' '{"instance": "nosuch"}'; do
+	'{"target": "uapitarget2.lan,300"}' '{"cname": "two words"}' '{"instance": "nosuch"}' \
+	"{\"cname\": \"$long.lan\"}" "{\"target\": \"$long.lan\"}"; do
 	r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/cnames/$id" -d "$body")
 	echo "$r" | tail -1 | grep -q '^422$' || fail "expected 422 for $body: $r"
 done
