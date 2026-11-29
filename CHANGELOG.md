@@ -22,9 +22,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   while procd runs them. The scope is `dhcp:domains`. (#487) (#498) (#500)
 - **`dhcp/cnames` models the aliases of `config cname`**, LuCI's CNAME tab:
   `cname`, `target` and `instance`. A write reloads dnsmasq and unbound while
-  procd runs them, and refuses a wildcard `cname`, which dnsmasq answers only in
-  an `auth-zone`, and an alias that another section gives to the same dnsmasq
-  instance. The scope is `dhcp:cnames`. (#499)
+  procd runs them. It refuses a wildcard `cname`, which dnsmasq answers only in
+  an `auth-zone`. It also refuses a label of more than 63 characters and an
+  alias that another section gives to the same dnsmasq instance, because dnsmasq
+  does not start with either. The scope is `dhcp:cnames`. (#499)
 - **A failed `apk add` or `apk del` answers the output of apk in
   `command_output`**, a new extension field of `internal_error`, and a feed
   create whose `apk update` fails answers it in `update_output`, without the
