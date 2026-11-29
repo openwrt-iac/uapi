@@ -482,3 +482,29 @@ t.describe('dhcp/hosts tag of several words in one list entry', () => {
 		t.assert_deep_equal(c._state.uci.dhcp.h1.tag, [ 'guest\tiot' ]);
 	});
 });
+
+t.describe('dhcp/hosts refuses a final dot in a written name', () => {
+	let fx = require('resource_fixtures');
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null,
+	           wg_apply: () => null, wg_reconcile: () => null };
+	let h = require('handler').make(hosts, { tx });
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	function box(extra) {
+		let u = fx.world();
+		u.dhcp = { ...(u.dhcp ?? {}), ...(extra ?? {}) };
+		return ubus.stub({ uci: u });
+	}
+
+	t.it('refuses a name that ends with a dot, from which unbound makes a name that ends with two', () => {
+		let r = h.create(box(), ctx, { id: 'h', name: 'nas.lan.', macs: [ 'aa:00:00:00:00:09' ], ip: '192.168.1.92' });
+		t.assert_equal(r.status, 422);
+		t.assert_deep_equal(map(r.body.errors, (e) => e.field + ":" + e.code), [ "name:invalid_format" ]);
+		t.assert_equal(h.create(box(), ctx, { id: 'h', name: 'nas.lan', macs: [ 'aa:00:00:00:00:09' ], ip: '192.168.1.92' }).status, 200);
+	});
+
+	t.it('keeps a stored name with a final dot on a write of another field', () => {
+		let c = box({ h: { '.type': 'host', '.anonymous': false, name: 'nas.lan.', mac: 'aa:00:00:00:00:09', ip: '192.168.1.92' } });
+		t.assert_equal(h.patch(c, ctx, 'h', { ip: '192.168.1.93' }).status, 200);
+		t.assert_equal(c._state.uci.dhcp.h.name, 'nas.lan.');
+	});
+});

@@ -36759,7 +36759,7 @@
 							"string",
 							"null"
 						],
-						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line."
+						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound adds one to the name of the record that `add_extra_dns` makes from a host with `dns` set, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A stored name with a final dot still reads, and a write of another field keeps it."
 					},
 					"macs": {
 						"type": [
@@ -36879,7 +36879,8 @@
 							"string",
 							"null"
 						],
-						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line."
+						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound adds one to the name of the record that `add_extra_dns` makes from a host with `dns` set, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A stored name with a final dot still reads, and a write of another field keeps it.",
+						"pattern": "(^|[^.])$"
 					},
 					"macs": {
 						"type": [
@@ -36988,7 +36989,8 @@
 						"type": [
 							"string",
 							"null"
-						]
+						],
+						"pattern": "(^|[^.])$"
 					},
 					"macs": {
 						"type": [
