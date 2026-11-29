@@ -19,7 +19,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#489)
 - **`dhcp/domains` models the local DNS records of `config domain`**, LuCI's
   Hostnames: `name`, `ip` and `instance`. A write reloads dnsmasq and unbound
-  while procd runs them. The scope is `dhcp:domains`. (#487)
+  while procd runs them. The scope is `dhcp:domains`. (#487) (#498)
 - **A failed `apk add` or `apk del` answers the output of apk in
   `command_output`**, a new extension field of `internal_error`, and a feed
   create whose `apk update` fails answers it in `update_output`, without the
@@ -27,7 +27,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   4096 bytes.
   The message and `update_status` keep only the text of uapi, such as `apk add
   failed (exit 1)`, and no longer point to syslog. Neither does the message of a
-  failed password set, whose syslog line holds only the exit code. (#491)
+  failed password set, whose syslog line holds only the user name and the exit
+  code. (#491) (#498)
 
 ### Fixed
 
@@ -47,7 +48,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   quote. A package script that printed megabytes made the request process hold
   all of it, on a router with little RAM. The refusal of `dnsmasq --test` now
   quotes the last line of its output, where dnsmasq prints the error that it
-  stops on. (#495)
+  stops on. (#495) (#498)
 
 ### Security
 

@@ -32,18 +32,23 @@ function apk_update(budget_s) {
 }
 
 // apk update prints the URL of each feed, from each line of each file under repositories.d and from
-// /etc/apk/repositories, with a token in its path or query: apk masks only a password. A feed read
-// gives the first line of a feed file, and packages:feeds:rw does not grant root, so the client gets
-// the lines that name no URL or only its feed, to which apk can add the path of an index.
-const URL_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^] \t]*/g;
+// /etc/apk/repositories, with a token in its user name, path or query: apk masks only a password. A
+// feed read gives the first line of a feed file, and packages:feeds:rw does not grant root, so the
+// client gets the lines that name no URL or only its feed: its user name, host and path, or the path
+// /<arch>/APKINDEX.tar.gz that apk adds to a URL that does not name a .adb index. A URL that starts
+// with the feed's can be another feed, with its token in the rest of the path. A host in brackets
+// is read whole, since a URL cut at its "]" would leave the rest of the line unchecked.
+const URL_RE = /[A-Za-z][A-Za-z0-9+.-]*:\/\/([^\/@ \t]*@)?(\[[^] \t]*\])?[^] \t]*/g;
 
 function bare_url(u) {
-	return replace(rtrim(u, ":"), /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^\/@]*@)?/, "");
+	return replace(rtrim(u, ":"), /^[A-Za-z][A-Za-z0-9+.-]*:\/\/(([^\/@:]*)(:[^\/@]*)?@)?/,
+		(m, userinfo, user) => (user ?? "") + "@");
 }
 
 function own_feed_lines(output, url) {
-	let mine = bare_url(url);
-	let names_mine = (u) => (u == mine || substr(u, 0, length(mine) + 1) == mine + "/");
+	let mine = rtrim(bare_url(url), "/");
+	let names_mine = (u) => (u == mine || u == mine + "/" || (substr(u, 0, length(mine) + 1) == mine + "/"
+		&& values.whole_match(substr(u, length(mine) + 1), /^[^\/]+\/APKINDEX\.tar\.gz$/) != null));
 	return join("\n", filter(split(output, "\n"), (line) =>
 		length(filter(match(line, URL_RE) ?? [], (m) => !names_mine(bare_url(m[0])))) == 0));
 }

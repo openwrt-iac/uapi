@@ -150,7 +150,7 @@ t.describe('packages.create_feed validation', () => {
 // creates the file and hands the module a handle on /dev/full. `run` stands in for run_bounded.
 t.describe('packages.create_feed writes the feed file', () => {
 	const DIR = '/tmp/uapi-test-feeds';
-	function create_with(full, run, budget_s) {
+	function create_with(full, run, budget_s, url) {
 		let s = { runs: [] };
 		fs.mkdir(DIR);
 		for (let f in fs.lsdir(DIR)) fs.unlink(DIR + '/' + f);
@@ -172,7 +172,7 @@ t.describe('packages.create_feed writes the feed file', () => {
 			return run(tx, argv, ms);
 		} } }, [ 'non_uci', 'packages' ]);
 		let start = clock(true);
-		s.r = p.create_feed(ctx(budget_s), { name: 'extra', url: 'https://example.com/extra' });
+		s.r = p.create_feed(ctx(budget_s), { name: 'extra', url: url ?? 'https://example.com/extra' });
 		let end = clock(true);
 		s.ms = (end[0] - start[0]) * 1000 + (end[1] - start[1]) / 1000000;
 		s.files = fs.lsdir(DIR);
@@ -234,6 +234,27 @@ t.describe('packages.create_feed writes the feed file', () => {
 			+ ' [https://example.com/extra/x86_64/APKINDEX.tar.gz]\n'
 			+ '2 unavailable, 0 stale; 10592 distinct packages available');
 		t.assert_deep_equal(s.logged, [ 'uapi-pkg-failure 01hx0000000000000000000000 action=feed_create_update name=extra exit=2' ]);
+	});
+
+	t.it('drops another feed whose URL starts with the URL of the new feed', () => {
+		let output = 'WARNING: updating and opening https://example.com/extra/T0KEN/aarch64/packages.adb: unexpected end of file\n'
+			+ 'WARNING: updating and opening https://example.com/extra/T0KEN/x86_64/APKINDEX.tar.gz: unexpected end of file\n'
+			+ 'WARNING: updating and opening https://example.com/extra/x86_64/APKINDEX.tar.gz: unexpected end of file\n';
+		let s = create_with(false, () => ({ code: 2, output }));
+		t.assert_equal(s.r.body.update_output,
+			'WARNING: updating and opening https://example.com/extra/x86_64/APKINDEX.tar.gz: unexpected end of file');
+	});
+
+	t.it('drops another feed that differs only by its user name, or past a host in brackets', () => {
+		let s = create_with(false, () => ({ code: 2, output:
+			'WARNING: updating and opening https://T0KEN@example.com/extra/x86_64/APKINDEX.tar.gz: e\n'
+			+ 'WARNING: updating and opening https://example.com/extra/: e\n' }));
+		t.assert_equal(s.r.body.update_output, 'WARNING: updating and opening https://example.com/extra/: e');
+		s = create_with(false, () => ({ code: 2, output:
+			'WARNING: updating and opening https://[fd00::1]/feed/SECRET/x86_64/APKINDEX.tar.gz: e\n'
+			+ 'WARNING: updating and opening https://[fd00::1]/x86_64/APKINDEX.tar.gz: e\n' }), null, 'https://[fd00::1');
+		t.assert_equal(s.r.status, 200);
+		t.assert_equal(s.r.body.update_output, '');
 	});
 
 	// The read of a long output starts with a line "...", and the lines after it mostly name other feeds.

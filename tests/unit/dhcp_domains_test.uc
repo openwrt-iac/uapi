@@ -94,6 +94,16 @@ t.describe('dhcp/domains name', () => {
 		t.assert_equal(c._state.uci.dhcp.d.name, 'nas-');
 	});
 
+	t.it('reads a list of names joined with spaces, as dnsmasq.init does, and blocks a write until it is fixed', () => {
+		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: [ 'nas', 'nas.lan' ], ip: '10.0.0.1' } });
+		t.assert_equal(h.get_one(c, ctx, 'd').body.name, 'nas nas.lan');
+		let r = h.patch(c, ctx, 'd', { ip: '10.0.0.2' });
+		t.assert_equal(r.status, 422);
+		t.assert_equal(r.body.errors[0].field, 'name');
+		t.assert_equal(h.patch(c, ctx, 'd', { name: 'nas', ip: '10.0.0.2' }).status, 200);
+		t.assert_equal(c._state.uci.dhcp.d.name, 'nas');
+	});
+
 	t.it('blocks a write of a section whose stored name holds a space, which dnsmasq and unbound read differently', () => {
 		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: 'nas nas.lan', ip: '10.0.0.1' } });
 		let r = h.patch(c, ctx, 'd', { ip: '10.0.0.2' });

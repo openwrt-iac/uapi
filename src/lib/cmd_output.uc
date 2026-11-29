@@ -13,9 +13,12 @@ function unmarked(s) {
 	return (open == null) ? s : join("", split(join("", split(s, open)), close));
 }
 
+// A transaction appends an output after its commit, where a throw would skip the restore, so a
+// mark that cannot get its id drops the output: the writer then gets the text alone.
 function append(text, output) {
 	if (open == null) {
-		let id = ids.new_ulid();
+		let id;
+		try { id = ids.new_ulid(); } catch (e) { return text; }
 		open = "\x1e" + id;
 		close = "\x1f" + id;
 	}
@@ -52,8 +55,9 @@ function read_tail(f, whole_lines) {
 		kept = substr(kept + chunk, -(MAX_OUTPUT + 1));
 	}
 	if (total <= MAX_OUTPUT) return kept;
+	// When only whitespace follows the first newline, the window holds the end of one long last line.
 	let start = index(kept, "\n") + 1;
-	if (start == 0) {
+	if (start == 0 || trim(substr(kept, start)) == "") {
 		if (whole_lines) return "...\n";
 		// A cut inside a UTF-8 sequence would make the body hold text that is not UTF-8.
 		start = 1;
