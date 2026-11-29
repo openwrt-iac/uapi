@@ -74,10 +74,18 @@ t.describe('dhcp.domains validate', () => {
 
 t.describe('dhcp/domains name', () => {
 	t.it('takes the names that LuCI\'s hostname datatype takes', () => {
-		for (let name in [ 'nas', 'nas.lan', 'nas.lan.', '_dns', 'a', 'x-1.example.com' ]) {
+		for (let name in [ 'nas', 'nas.lan', '_dns', 'a', 'x-1.example.com' ]) {
 			let r = h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' });
 			t.assert_equal(r.status, 200, name);
 		}
+	});
+
+	t.it('refuses a final dot, from which unbound makes a name that ends with two, and keeps a stored one', () => {
+		let r = h.create(box(), ctx, { id: 'd', name: 'nas.lan.', ip: '10.0.0.1' });
+		t.assert_deep_equal(fields(r.body.errors), [ "name:invalid_format" ]);
+		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: 'nas.lan.', ip: '10.0.0.1' } });
+		t.assert_equal(h.patch(c, ctx, 'd', { ip: '10.0.0.2' }).status, 200);
+		t.assert_equal(c._state.uci.dhcp.d.name, 'nas.lan.');
 	});
 
 	t.it('refuses on a write what LuCI refuses', () => {
