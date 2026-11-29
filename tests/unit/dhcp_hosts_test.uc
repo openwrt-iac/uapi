@@ -485,8 +485,7 @@ t.describe('dhcp/hosts tag of several words in one list entry', () => {
 
 t.describe('dhcp/hosts refuses a final dot in a written name', () => {
 	let fx = require('resource_fixtures');
-	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null,
-	           wg_apply: () => null, wg_reconcile: () => null };
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
 	let h = require('handler').make(hosts, { tx });
 	let ctx = { request_id: "01hx0000000000000000000000" };
 	function box(extra) {

@@ -165,8 +165,8 @@ fixtures
 of its module. A value just past the keyword must be refused in every case, with
 the keyword's own code in at least one of them, and the value at it must pass in
 at least one case. A `pattern` has no value at it, because none can be derived
-from a regex: it is probed with the values among `x`, `0`, the empty string, a
-newline, a space, `#`, `[` and a backslash that the regex itself refuses, and
+from a regex: it is probed with the values among `x`, `x.`, `0`, the empty
+string, a newline, a space, `#`, `[` and a backslash that the regex refuses, and
 the module's own tests cover the values that it takes. The entries of
 `openapi_write_conditional` are checked the same way, over the cases that match
 their `if`. When no case matches, every case is probed with the `if` applied,
