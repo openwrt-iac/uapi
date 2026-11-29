@@ -1,6 +1,14 @@
 let values = require('values');
 
-const HOSTNAME = "^([a-zA-Z0-9_]+|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z0-9]\\.?)$";
+// A write takes no final dot: unbound adds one to each name when it makes its records, and refuses a
+// name that ends with two. LuCI's CNAME form checks cname with its own validateHostname, whose labels
+// are stricter than the hostname datatype that it uses for target.
+const LABEL = "[a-zA-Z0-9_]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?";
+const CNAME_WRITE = "^" + LABEL + "(\\." + LABEL + ")*$";
+// LuCI's hostname datatype: a name with a dot must also hold a character other than a digit or a
+// dot.
+const TARGET_WRITE = "^([a-zA-Z0-9_]+|[a-zA-Z_][a-zA-Z0-9_.-]*[a-zA-Z0-9]"
+	+ "|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z_-][a-zA-Z0-9_.-]*[a-zA-Z0-9]|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z])$";
 
 function fromUci(section) {
 	return {
@@ -29,32 +37,37 @@ function alias_key(v) {
 function validate(json, conn, id) {
 	let errs = [];
 
-	let has_cname = values.require_present(errs, json, "cname");
-	values.require_present(errs, json, "target");
+	let has_cname = values.require_present(errs, json, "cname") && type(json.cname) == "string";
+	let has_target = values.require_present(errs, json, "target") && type(json.target) == "string";
 
-	// dnsmasq does not start with a name that has a label of more than 63 characters ("bad CNAME").
+	// dnsmasq does not start with a name of more than 253 characters without its final dot, or with a
+	// label of more than 63 ("bad CNAME"), or with an alias that points to itself ("CNAME loop").
 	for (let field in [ "cname", "target" ])
-		if (type(json[field]) == "string" && length(filter(split(json[field], "."), (l) => length(l) > 63)) > 0)
+		if (type(json[field]) == "string" && (length(replace(json[field], /\.$/, "")) > 253
+		    || length(filter(split(json[field], "."), (l) => length(l) > 63)) > 0))
 			push(errs, { field, code: "out_of_range",
-			             message: "must have no label of more than 63 characters, since dnsmasq does not start with one" });
+			             message: "must have at most 253 characters without a final dot, and no label of more than 63, since dnsmasq does not start with a longer name" });
+	if (has_cname && has_target && alias_key(json.cname) == alias_key(json.target))
+		push(errs, { field: "target", code: "conflict",
+		             message: "must differ from cname, since dnsmasq does not start with an alias that points to itself" });
 
-	if (conn != null && json.instance != null && json.instance != "") {
-		if (values.section_index(conn, 'dhcp', 'dnsmasq', '.name')[json.instance] == null)
-			push(errs, { field: "instance", code: "conflict",
-			             message: sprintf("no dhcp/dnsmasq section named %J exists", json.instance) });
-	}
+	let instances = (conn != null) ? values.section_index(conn, 'dhcp', 'dnsmasq', '.name') : {};
+	let mine = json.instance ?? "";
+	if (conn != null && mine != "" && instances[mine] == null)
+		push(errs, { field: "instance", code: "conflict",
+		             message: sprintf("no dhcp/dnsmasq section named %J exists", json.instance) });
 
-	// dnsmasq refuses to start on an alias that one instance gets twice ("duplicate CNAME"), and
-	// filter_dnsmasq gives a section without instance to every instance. dnsmasq.init skips a section
-	// without target, so its alias reaches no instance.
-	if (conn != null && has_cname && type(json.cname) == "string") {
+	// dnsmasq does not start with an alias that one instance gets twice ("duplicate CNAME").
+	// filter_dnsmasq gives a section without instance to every instance, and one whose instance names
+	// no dnsmasq section to none. dnsmasq.init skips a section without target.
+	if (conn != null && has_cname && has_target && (mine == "" || instances[mine] != null)) {
 		let key = alias_key(json.cname);
-		let mine = json.instance ?? "";
 		let other = null;
 		conn.uci_foreach('dhcp', 'cname', function(s) {
-			if (s['.name'] == id || (values.config_get(s.target) ?? "") == "") return;
 			let theirs = values.config_get(s.instance) ?? "";
-			if (mine != "" && theirs != "" && mine != theirs) return;
+			if (s['.name'] == id || (values.config_get(s.target) ?? "") == ""
+			    || (theirs != "" && (instances[theirs] == null || (mine != "" && mine != theirs))))
+				return;
 			if (alias_key(values.config_get(s.cname) ?? "") == key) {
 				other = s['.name'];
 				return false;
@@ -81,11 +94,11 @@ return {
 	openapi_required: ["cname", "target"],
 	schema_properties: {
 		cname:    { "x-uapi-read-nullable": true, type: "string", pattern: "^[^ \t]*$",
-		            "x-uapi-write": { pattern: HOSTNAME },
-		            description: "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes letters, digits, underscores, dashes and dots, in the shape of LuCI's `hostname` datatype. A label of more than 63 characters is an error of the section, as in LuCI's form, because dnsmasq does not start with it. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A read gives any single word. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it. A section without `target` gives no alias, as dnsmasq.init skips it." },
+		            "x-uapi-write": { pattern: CNAME_WRITE },
+		            description: "Alias that dnsmasq answers with a CNAME to `target`, LuCI's Domain. A write takes the labels that LuCI's form takes: letters, digits and dashes, at most 63 characters, starting with a letter, a digit or an underscore and ending with a letter or a digit. LuCI's form also takes a leading `*`, `*.` or `.`, which a write refuses: dnsmasq treats `*.` as a wildcard only in an `auth-zone`, and otherwise answers only a query for the literal name, as it does for the other two. A write also refuses a final dot, which LuCI's form takes: unbound adds one when it makes its record of the alias, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A read gives any single word. A name of more than 253 characters without its final dot, or with a label of more than 63, is an error of the section, because dnsmasq does not start with it. A stored value with a space or a tab is an error of the section and blocks every write of it, because unbound splits its records at spaces. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way. An alias that another section already gives to the same dnsmasq instance answers `422 conflict`, compared without case and without a final dot, since dnsmasq does not start with it. A section without `target`, or whose `instance` names no dnsmasq section, gives no alias, as dnsmasq.init skips it." },
 		target:   { "x-uapi-read-nullable": true, type: "string", pattern: "^[^ \t]*$",
-		            "x-uapi-write": { pattern: HOSTNAME },
-		            description: "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype, and a read gives any single word. A label of more than 63 characters is an error of the section, because dnsmasq does not start with it. LuCI's form takes it here. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`." },
+		            "x-uapi-write": { pattern: TARGET_WRITE },
+		            description: "Name that the alias points to, LuCI's Target. A write takes the shape of LuCI's `hostname` datatype: letters, digits, underscores, dashes and dots, and a name with a dot also holds a character other than a digit or a dot, so `10.0.0.1` is refused. A write also refuses a final dot, as for `cname`. A read gives any single word. A name of more than 253 characters without its final dot, or with a label of more than 63, is an error of the section, because dnsmasq does not start with it. LuCI's form takes such a label here. A target equal to `cname`, compared as for a duplicate alias, answers `422 conflict`, because dnsmasq does not start with an alias that points to itself. A loop through other sections is left to the `--test` check of dnsmasq. dnsmasq answers the CNAME only for a target that it knows itself, such as a `dhcp/domains` record, a static lease or another CNAME, not for one that it would ask upstream. A stored value with a space or a tab, or a list, is an error of the section as for `cname`." },
 		instance: { type: ["string", "null"],
 		            description: "The dhcp/dnsmasq section (instance) that answers this alias. Unset, every instance does. unbound ignores it. LuCI's form does not show it." },
 	},
