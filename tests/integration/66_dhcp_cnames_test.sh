@@ -49,7 +49,8 @@ echo "--- a value that dnsmasq would read differently or not start with answers 
 long=$(printf '%064d' 0 | tr 0 a)
 for body in '{"cname": "*.uapialias.lan"}' '{"cname": ".uapialias.lan"}' '{"cname": "a.lan,b.lan"}' \
 	'{"target": "uapitarget2.lan,300"}' '{"cname": "two words"}' '{"instance": "nosuch"}' \
-	"{\"cname\": \"$long.lan\"}" "{\"target\": \"$long.lan\"}"; do
+	"{\"cname\": \"$long.lan\"}" "{\"target\": \"$long.lan\"}" '{"cname": "uapialias.lan."}' \
+	'{"cname": "my_host.lan"}' '{"target": "10.0.0.1"}' '{"target": "UAPIALIAS.lan"}'; do
 	r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/cnames/$id" -d "$body")
 	echo "$r" | tail -1 | grep -q '^422$' || fail "expected 422 for $body: $r"
 done
@@ -57,7 +58,7 @@ r=$(post dhcp/cnames '{"cname": "notarget.lan"}')
 echo "$r" | tail -1 | grep -q '^422$' || fail "a POST without target expected 422: $r"
 
 echo "--- an alias that another section gives to the same instance answers 422 conflict ---"
-r=$(post dhcp/cnames '{"cname": "UAPIALIAS.lan.", "target": "uapitarget1.lan"}')
+r=$(post dhcp/cnames '{"cname": "UAPIALIAS.lan", "target": "uapitarget1.lan"}')
 echo "$r"
 echo "$r" | tail -1 | grep -q '^422$' || fail "a duplicate alias expected 422: $r"
 echo "$r" | grep -q '"code": "conflict"' || fail "a duplicate alias expected conflict: $r"

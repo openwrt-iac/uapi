@@ -71,11 +71,34 @@ t.describe('dhcp.cnames validate', () => {
 });
 
 t.describe('dhcp/cnames names', () => {
-	t.it('takes the names that LuCI\'s hostname datatype takes', () => {
-		for (let name in [ 'www', 'www.nas.lan', 'www.nas.lan.', '_dns', 'a', 'x-1.example.com' ]) {
+	t.it('takes the names that LuCI\'s form takes, without a final dot', () => {
+		for (let name in [ 'www', 'www.nas.lan', '_dns', '_dns._tcp.lan', 'a', 'x-1.example.com', '1.lan', '123' ]) {
 			t.assert_equal(h.create(box(), ctx, { id: 'c', cname: name, target: 'nas.lan' }).status, 200, name);
 			t.assert_equal(h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name }).status, 200, name);
 		}
+	});
+
+	t.it('refuses in cname the labels that LuCI\'s form refuses there, and takes them in target as LuCI does', () => {
+		for (let name in [ 'my_host.lan', 'a-.lan', 'a.-b.lan', 'a..lan' ]) {
+			let r = h.create(box(), ctx, { id: 'c', cname: name, target: 'nas.lan' });
+			t.assert_deep_equal(fields(r.body.errors), [ "cname:invalid_format" ], name);
+			t.assert_equal(h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name }).status, 200, name);
+		}
+	});
+
+	t.it('refuses a final dot, from which unbound makes a name that ends with two', () => {
+		let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan.', target: 'nas.lan.' });
+		t.assert_deep_equal(fields(r.body.errors), [ "cname:invalid_format", "target:invalid_format" ]);
+	});
+
+	t.it('refuses a target of digits and dots, as LuCI\'s hostname datatype does', () => {
+		let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: '10.0.0.1' });
+		t.assert_deep_equal(fields(r.body.errors), [ "target:invalid_format" ]);
+	});
+
+	t.it('refuses an alias that points to itself, with which dnsmasq does not start', () => {
+		let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: 'WWW.lan' });
+		t.assert_deep_equal(fields(r.body.errors), [ "target:conflict" ]);
 	});
 
 	t.it('refuses a wildcard or a leading dot, which dnsmasq answers only in an auth-zone or never', () => {
@@ -95,11 +118,11 @@ t.describe('dhcp/cnames names', () => {
 		t.assert_equal(r.body.errors[0].field, 'target');
 	});
 
-	t.it('refuses a label of more than 63 characters, with which dnsmasq does not start', () => {
+	t.it('refuses a label of more than 63 characters or a name of more than 253, with which dnsmasq does not start', () => {
 		let label = (n) => replace(sprintf("%0" + n + "d", 0), /0/g, "a");
-		t.assert_equal(h.create(box(), ctx, { id: 'c', cname: label(63) + '.lan', target: 'nas.' + label(63) }).status, 200);
-		let r = h.create(box(), ctx, { id: 'c', cname: label(64) + '.lan', target: 'nas.' + label(64) });
-		t.assert_equal(r.status, 422);
+		let longest = join(".", [ label(63), label(63), label(63), label(61) ]);
+		t.assert_equal(h.create(box(), ctx, { id: 'c', cname: longest, target: 'nas.' + label(63) }).status, 200);
+		let r = h.create(box(), ctx, { id: 'c', cname: longest + 'a', target: 'nas.' + label(64) });
 		t.assert_deep_equal(fields(r.body.errors), [ "cname:out_of_range", "target:out_of_range" ]);
 	});
 
@@ -140,6 +163,11 @@ t.describe('dhcp/cnames duplicate alias', () => {
 	t.it('does not count a section without target, which dnsmasq.init skips', () => {
 		let c = box({ o: { '.type': 'cname', '.anonymous': false, cname: 'www.lan' } });
 		t.assert_equal(h.create(c, ctx, { id: 'c', cname: 'www.lan', target: 'nas.lan' }).status, 200);
+		t.assert_deep_equal(fields(cnames.validate({ cname: 'www.lan' }, box(other('www.lan', null)), 'c')), [ "target:required" ]);
+	});
+
+	t.it('does not count a section whose instance names no dnsmasq section, which reaches no instance', () => {
+		t.assert_equal(h.create(box(other('www.lan', 'gone')), ctx, { id: 'c', cname: 'www.lan', target: 'nas.lan' }).status, 200);
 	});
 
 	t.it('does not count the section that a PATCH changes', () => {
