@@ -7,6 +7,10 @@ change would take. Update this file when an item moves between sections.
 
 The section of each release in `CHANGELOG.md` is the full record.
 
+- [4.1.0][r410]: `dhcp/domains` and `dhcp/cnames`, the output of apk and the
+  cause of a failed reload kept for the writer and out of syslog.
+- [4.0.0][r400]: the `/api/v4` mount, reads that follow the daemons, the
+  endpoints of uapi under `/uapi/`.
 - [3.5.0][r350]: interrupted writes in diagnostics, request bounds in uci.
 - [3.4.0][r340]: the v4 program announced in the spec and the deprecations log.
 - [3.3.0][r330]: the kernel view of WireGuard peers, bounded body reads.
@@ -17,6 +21,8 @@ The section of each release in `CHANGELOG.md` is the full record.
 - [2.0.0][r200]: the 35-item consolidation behind the v2 major.
 - [1.2.0][r120]: ETags, the schema type check and the per-package locks.
 
+[r410]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#410---2026-12-01
+[r400]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#400---2026-11-23
 [r350]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#350---2026-11-21
 [r340]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#340---2026-11-04
 [r330]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#330---2026-11-03
