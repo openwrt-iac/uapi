@@ -88,6 +88,18 @@ t.describe('dhcp/domains name', () => {
 		t.assert_equal(c._state.uci.dhcp.d.name, 'nas.lan.');
 	});
 
+	t.it('refuses an empty label, a label of more than 63 characters and a name of more than 253, which unbound refuses', () => {
+		let label = (n) => replace(sprintf("%0" + n + "d", 0), /0/g, "a");
+		let longest = join(".", [ label(63), label(63), label(63), label(61) ]);
+		for (let name in [ label(63), label(63) + '.lan', longest ])
+			t.assert_equal(h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' }).status, 200, name);
+		for (let name in [ 'nas..lan', label(64), 'nas.' + label(64), longest + 'a' ]) {
+			let r = h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' });
+			t.assert_equal(r.status, 422, name);
+			t.assert_equal(r.body.errors[0].field, 'name', name);
+		}
+	});
+
 	t.it('refuses on a write what LuCI refuses', () => {
 		for (let name in [ 'nas lan', 'nas,lan', '-nas', 'nas-', 'nas..', 'nas#x' ]) {
 			let r = h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' });

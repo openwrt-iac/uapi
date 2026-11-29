@@ -36759,7 +36759,7 @@
 							"string",
 							"null"
 						],
-						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound adds one to the name of the record that `add_extra_dns` makes from a host with `dns` set, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A stored name with a final dot still reads, and a write of another field keeps it."
+						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes from a host with `dns` set, without removing the one that is there, and unbound does not start with a name that ends with two. A client loses nothing when it drops the dot, since dnsmasq reads the name of a `dhcp-host` line the same way without it. A stored name with a final dot still reads, and a write of another field keeps it."
 					},
 					"macs": {
 						"type": [
@@ -36879,7 +36879,7 @@
 							"string",
 							"null"
 						],
-						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound adds one to the name of the record that `add_extra_dns` makes from a host with `dns` set, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A stored name with a final dot still reads, and a write of another field keeps it.",
+						"description": "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes from a host with `dns` set, without removing the one that is there, and unbound does not start with a name that ends with two. A client loses nothing when it drops the dot, since dnsmasq reads the name of a `dhcp-host` line the same way without it. A stored name with a final dot still reads, and a write of another field keeps it.",
 						"pattern": "(^|[^.])$"
 					},
 					"macs": {
@@ -37080,7 +37080,7 @@
 							"string",
 							"null"
 						],
-						"description": "Hostname that dnsmasq answers with `ip`, LuCI's Hostname. A write takes letters, digits, underscores, dashes and dots, in the shape that LuCI's `hostname` datatype takes, without the final dot that LuCI also takes: unbound adds one to the name of the record that `add_extra_dns` makes, and does not start with a name that ends with two. LuCI also refuses a name of more than 253 characters, and a name with a dot that holds only digits and dots, such as `10.0.0.1`, but a write takes both. A read also gives another single word. A stored value with a space or a tab is an error of the section and blocks every write of it: dnsmasq.init makes each word a name of the address, and unbound takes the whole value as one name. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way."
+						"description": "Hostname that dnsmasq answers with `ip`, LuCI's Hostname. A write takes letters, digits, underscores, dashes and dots, in the shape that LuCI's `hostname` datatype takes, with the limits of a DNS name, which unbound enforces: labels of 1 to 63 characters, and at most 253 characters in all. A write also refuses the final dot that LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes, without removing the one that is there, and unbound does not start with a name that ends with two. LuCI also refuses a name with a dot that holds only digits and dots, such as `10.0.0.1`, but a write takes it. A read also gives another single word. A stored value with a space or a tab is an error of the section and blocks every write of it: dnsmasq.init makes each word a name of the address, and unbound takes the whole value as one name. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way."
 					},
 					"ip": {
 						"type": [
@@ -37123,8 +37123,8 @@
 							"string",
 							"null"
 						],
-						"pattern": "^([a-zA-Z0-9_]+|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z0-9])$",
-						"description": "Hostname that dnsmasq answers with `ip`, LuCI's Hostname. A write takes letters, digits, underscores, dashes and dots, in the shape that LuCI's `hostname` datatype takes, without the final dot that LuCI also takes: unbound adds one to the name of the record that `add_extra_dns` makes, and does not start with a name that ends with two. LuCI also refuses a name of more than 253 characters, and a name with a dot that holds only digits and dots, such as `10.0.0.1`, but a write takes both. A read also gives another single word. A stored value with a space or a tab is an error of the section and blocks every write of it: dnsmasq.init makes each word a name of the address, and unbound takes the whole value as one name. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way."
+						"pattern": "^([a-zA-Z0-9_]{1,63}|[a-zA-Z0-9_]([a-zA-Z0-9_-]{0,61}|[a-zA-Z0-9_-]{0,62}(\\.[a-zA-Z0-9_-]{1,63})*\\.[a-zA-Z0-9_-]{0,62})[a-zA-Z0-9])$",
+						"description": "Hostname that dnsmasq answers with `ip`, LuCI's Hostname. A write takes letters, digits, underscores, dashes and dots, in the shape that LuCI's `hostname` datatype takes, with the limits of a DNS name, which unbound enforces: labels of 1 to 63 characters, and at most 253 characters in all. A write also refuses the final dot that LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes, without removing the one that is there, and unbound does not start with a name that ends with two. LuCI also refuses a name with a dot that holds only digits and dots, such as `10.0.0.1`, but a write takes it. A read also gives another single word. A stored value with a space or a tab is an error of the section and blocks every write of it: dnsmasq.init makes each word a name of the address, and unbound takes the whole value as one name. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way."
 					},
 					"ip": {
 						"type": [
@@ -37159,7 +37159,7 @@
 							"string",
 							"null"
 						],
-						"pattern": "^([a-zA-Z0-9_]+|[a-zA-Z0-9_][a-zA-Z0-9_.-]*[a-zA-Z0-9])$"
+						"pattern": "^([a-zA-Z0-9_]{1,63}|[a-zA-Z0-9_]([a-zA-Z0-9_-]{0,61}|[a-zA-Z0-9_-]{0,62}(\\.[a-zA-Z0-9_-]{1,63})*\\.[a-zA-Z0-9_-]{0,62})[a-zA-Z0-9])$"
 					},
 					"ip": {
 						"type": [

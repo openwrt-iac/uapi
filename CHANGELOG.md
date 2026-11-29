@@ -32,13 +32,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **A write of `dhcp/hosts` refuses a `name` that ends with a dot.** unbound
-  adds a dot to the name of the record that `add_extra_dns` makes from a host
-  with `dns` set, and does not start with a name that ends with two. dnsmasq
-  reads the name the same way without the dot. A stored name with a final dot
-  still reads, and a write of another field keeps it. This tightening uses the
-  carve-out of `docs/versioning.md` for a payload that produced broken state.
-  (#500)
+- **A write of `dhcp/hosts` refuses a `name` that ends with a dot**, with `422
+  invalid_format` on `name`. unbound's `dnsmasq.sh` adds a dot to the name of
+  the record that `add_extra_dns` makes from a host with `dns` set, without
+  removing the one that is there, and unbound does not start with a name that
+  ends with two. A client drops the final dot, which dnsmasq ignores in a
+  `dhcp-host` line. A stored name with a final dot still reads, and a write of
+  another field keeps it. This tightening uses the carve-out of
+  `docs/versioning.md` for a payload that produced broken state. (#500)
 - **A request that hits an exception that uapi does not catch keeps the
   `X-Request-Id` that its client sent** in the 500, the `uapi-internal` syslog
   line and the ERROR audit line, and the audit line names its token once uapi

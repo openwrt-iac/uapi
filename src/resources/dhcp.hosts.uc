@@ -160,8 +160,10 @@ return {
 		               description: "Force broadcast replies for clients that need it" },
 		instance:    { type: ["string", "null"],
 		               description: "Pin this reservation to a specific dhcp/dnsmasq instance (section name)" },
+		// No final dot: unbound's dnsmasq.sh (openwrt/packages) adds one to each name without removing the
+		// one that is there, and unbound does not start with the name that ends with two.
 		name:          { type: ["string", "null"], "x-uapi-write": { pattern: "(^|[^.])$" },
-		               description: "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound adds one to the name of the record that `add_extra_dns` makes from a host with `dns` set, and does not start with a name that ends with two. dnsmasq reads the name the same way without it. A stored name with a final dot still reads, and a write of another field keeps it." },
+		               description: "Hostname dnsmasq answers for this reservation. A comma, a double quote, a `#` or a control character is refused, because the name goes into dnsmasq's config line. A write also refuses a final dot, which LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes from a host with `dns` set, without removing the one that is there, and unbound does not start with a name that ends with two. A client loses nothing when it drops the dot, since dnsmasq reads the name of a `dhcp-host` line the same way without it. A stored name with a final dot still reads, and a write of another field keeps it." },
 		tag:           { type: ["array", "null"], items: { type: "string" },
 		                 description: "dnsmasq tags set on a request this reservation matches, for other options to match on (LuCI's Set Tag). dnsmasq.init joins a list with spaces and splits the tags into words, and a read gives those words, so a stored `option tag 'a b'` and a list entry `a b` both read as two tags. A comma, a double quote, a `#` or a control character is refused." },
 		match_tag:     { type: ["array", "null"], items: { type: "string" },
