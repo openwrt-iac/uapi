@@ -200,6 +200,16 @@ Contributor-facing:
   style, branch/PR workflow) plus the index to the `docs/` topics.
 - `CHANGELOG.md`: per-release notes.
 
+## Community
+
+Ask questions and talk about uapi in the [`#uapi:gugod.fr`][matrix-uapi] room
+on Matrix. The room is part of the [`#openwrt-iac:gugod.fr`][matrix-space]
+space, which holds the other rooms of openwrt-iac. Report a bug in an issue,
+and a vulnerability as `SECURITY.md` says, not in a public room.
+
+[matrix-uapi]: https://matrix.to/#/%23uapi:gugod.fr
+[matrix-space]: https://matrix.to/#/%23openwrt-iac:gugod.fr
+
 ## Versioning
 
 uapi follows [semver](https://semver.org/), and its major is the API major in
