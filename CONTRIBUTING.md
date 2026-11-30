@@ -132,8 +132,14 @@ tests/
 ## Where to get help
 
 - File an [issue](https://github.com/openwrt-iac/uapi/issues) for a bug or a
-  design question. Include
+  design that you propose. For a bug, include
   the router's OpenWrt version, the uapi version (`cat /usr/share/uapi/VERSION`,
   or the `version` field of `GET /healthz`), and the syslog excerpt around the
   failure if you have it.
+- Ask a question, or talk about an idea before you propose it in an issue, in
+  the [`#uapi:gugod.fr`][matrix-uapi] room on Matrix. It is part of the
+  [`#openwrt-iac:gugod.fr`][matrix-space] space.
 - For security-sensitive reports, see [`SECURITY.md`](SECURITY.md).
+
+[matrix-uapi]: https://matrix.to/#/%23uapi:gugod.fr
+[matrix-space]: https://matrix.to/#/%23openwrt-iac:gugod.fr

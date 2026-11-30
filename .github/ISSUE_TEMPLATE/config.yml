@@ -3,3 +3,6 @@ contact_links:
   - name: Roadmap
     url: https://github.com/openwrt-iac/uapi/blob/main/docs/roadmap.md
     about: Whether something is shipped, planned, deferred or out of scope is usually answered here.
+  - name: "Matrix room #uapi:gugod.fr"
+    url: https://matrix.to/#/%23uapi:gugod.fr
+    about: "Questions and talk about uapi. The room is part of the #openwrt-iac:gugod.fr space."

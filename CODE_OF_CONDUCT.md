@@ -36,4 +36,5 @@ has its own private disclosure path.
 
 Consequences for breaking this scale with the behaviour, from a request to stop,
 through
-having a comment removed, to being blocked from the repository.
+having a comment removed, to being blocked from the repository and from the
+Matrix rooms.
