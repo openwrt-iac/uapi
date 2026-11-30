@@ -50,6 +50,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   watch, else the write keeps its commit and answers `X-Reload-Status:
   unverified`. An instance that procd restarts when the write starts is watched
   too. (#502)
+- **`instance` of `dhcp/hosts` carries `x-uapi-clear-on-omit`**, as it does on
+  `dhcp/domains` and `dhcp/cnames`. Without the flag, the Terraform provider
+  kept an `instance` that the user removed from the configuration, so the
+  record stayed bound to one dnsmasq instance. A client that reads the flag
+  removes a stored `instance` that its configuration does not set, and the
+  record goes to every instance again, as when a LuCI user empties the field.
+  The server does not change: a PUT that leaves `instance` out removes it, and
+  a PATCH that leaves it out keeps it. (#501) (#503)
+- **A stored list in `instance` of `dhcp/hosts` reads as one string**, its
+  values joined with spaces, as dnsmasq.init reads it and as `dhcp/domains` and
+  `dhcp/cnames` read it. It read as an array, which the schema does not allow,
+  and a write of the section then failed with `422 conflict`. A write still
+  answers `422 conflict` for such a section, because no dnsmasq instance has
+  that name and dnsmasq.init gives the host to none. (#503)
 - **A write of `dhcp/hosts` refuses a `name` that ends with a dot**, with `422
   invalid_format` on `name`. unbound's `dnsmasq.sh` adds a dot to the name of
   the record that `add_extra_dns` makes from a host with `dns` set, without

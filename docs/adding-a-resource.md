@@ -212,12 +212,13 @@ both):
 
 1. **fromUci shape**: the field's assignment in fromUci's returned dict must be
    exactly `<jsonkey>: section.<ucikey> ?? null`, `<jsonkey>:
+   values.config_get(section.<ucikey>) ?? null`, `<jsonkey>:
    as_list_or_null(section.<ucikey>)`, `<jsonkey>:
    as_word_list_or_null(section.<ucikey>)`, `<jsonkey>:
    values.fw_enum(section.<ucikey>, ...)`, `<jsonkey>:
-   netifd_int(section.<ucikey>)` or `<jsonkey>:
-   netifd_string(section.<ucikey>)`, the six shapes that read an absent key as
-   null. No plain `as_list()` (returns `[]` for null, not null itself), no
+   netifd_int(section.<ucikey>)`, `<jsonkey>: netifd_string(section.<ucikey>)`
+   or `<jsonkey>: as_int(section.<ucikey>)`, the shapes that read an absent key
+   as null. No plain `as_list()` (returns `[]` for null, not null itself), no
    derivation, no aliasing to another field. The Terraform plugin-framework
    rejects the apply with "Provider produced inconsistent result after apply" if
    a plain Optional attribute reads back any value for an absent uci option
@@ -260,10 +261,12 @@ Conservative scope: only annotate when there is **evidence** a field is
 leftover-prone (e.g. survives an adopt + proto switch). The set today is
 `network/interfaces` `netmask`, `broadcast`, `gateway`, `ip6gw` and
 `ip6prefix`, the openvpn options of `network/interfaces` that read null when
-unset, and `firewall/zones` `input`, `output_policy` and `forward`. The
-Terraform provider and uapi-mcp asked for the openvpn ones: without the flag, a
-user who removes such an option from the configuration keeps it on the router,
-as for a zone policy.
+unset, `firewall/zones` `input`, `output_policy` and `forward`, `sqm/queues`
+`ilimit`, `elimit`, `itarget`, `etarget`, `iqdisc_opts` and `eqdisc_opts`, and
+`instance` of `dhcp/hosts`, `dhcp/domains` and `dhcp/cnames`. The Terraform
+provider and uapi-mcp asked for the openvpn ones: without the flag, a user who
+removes such an option from the configuration keeps it on the router, as for a
+zone policy or the dnsmasq instance of a record.
 `ip6prefix` is an array, and it qualifies because a list field reads `null`
 when uci does not hold it (`docs/deprecations.md`). A zone that sets no policy
 takes the one of `firewall/defaults`, and without the flag a Terraform user who
