@@ -408,6 +408,66 @@ p.write_text(s.replace(a, 'input: values.fw_enum(section.input ?? "DROP", POLICI
 EOF
 }
 
+mut_flag_set_misses_resource() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/adding-a-resource.md'); s = p.read_text()
+i = s.index('The set today is')
+j = s.index('`sqm/queues`', i)
+p.write_text(s[:j] + '`sqm-queues`' + s[j + len('`sqm/queues`'):])
+EOF
+}
+
+mut_flag_row_unnamed() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/resources.md'); s = p.read_text()
+a = 'The three policies carry `x-uapi-clear-on-omit`'
+assert a in s, 'zone row not found'
+p.write_text(s.replace(a, 'The three policies carry no flag', 1))
+EOF
+}
+
+mut_flag_set_names_unflagged() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/adding-a-resource.md'); s = p.read_text()
+a = 'The set today is\n'
+assert a in s, 'set sentence not found'
+p.write_text(s.replace(a, 'The set today is `dhcp/servers`,\n', 1))
+EOF
+}
+
+mut_flag_row_unflagged() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/resources.md'); s = p.read_text()
+a = '| `dhcp/servers` | `config dhcp` | '
+assert a in s, 'dhcp/servers row not found'
+p.write_text(s.replace(a, a + 'Its `dhcpv4` carries `x-uapi-clear-on-omit`. ', 1))
+EOF
+}
+
+mut_flag_set_sentence_gone() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/adding-a-resource.md'); s = p.read_text()
+assert 'The set today is' in s, 'set sentence not found'
+p.write_text(s.replace('The set today is', 'The flagged fields are', 1))
+EOF
+}
+
+mut_flag_row_missing() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('docs/resources.md'); s = p.read_text()
+lines = s.split('\n')
+rows = [l for l in lines if l.startswith('| `sqm/queues` |')]
+assert len(rows) == 1, 'sqm/queues row not found'
+p.write_text('\n'.join(l for l in lines if l != rows[0]))
+EOF
+}
+
 probed=""
 failures=0
 
@@ -667,8 +727,14 @@ probe lint-defaults      "an unannotated shell_bool default"   "has fromUci defa
 probe lint-defaults      "an unannotated fw_bool default"      "has fromUci default true but"      mut_unannotated_fw_bool_default
 probe lint-defaults      "default and clear-on-omit together"  ""                                  mut_default_and_clear_on_omit
 probe lint-defaults      "a clear-on-omit read with a fallback" "its fromUci is not"               mut_clear_on_omit_reads_fallback
-# lint-doc-refs carries five distinct checks, so it gets five probes: one passing check
-# would otherwise vouch for four that were never exercised.
+probe lint-defaults      "a flagged resource left out of the set" "does not name \`sqm/queues\`"  mut_flag_set_misses_resource
+probe lint-defaults      "a flagged resource row without the flag" "does not say which of its fields" mut_flag_row_unnamed
+probe lint-defaults      "a flagged resource without a row"    "no row starts with"                mut_flag_row_missing
+probe lint-defaults      "no sentence lists the flagged set"   "no sentence starts with"           mut_flag_set_sentence_gone
+probe lint-defaults      "an unflagged resource in the set"    "whose fields carry no"             mut_flag_set_names_unflagged
+probe lint-defaults      "an unflagged resource row with the flag" "but none does"                 mut_flag_row_unflagged
+# lint-doc-refs carries seven distinct checks, so it gets seven probes: one passing check
+# would otherwise vouch for six that were never exercised.
 probe lint-doc-refs      "doc cites a missing path"            "path does not exist"               mut_doc_bad_path
 probe lint-doc-refs      "doc cites a missing export"          "does not export"                   mut_doc_bad_symbol
 probe lint-doc-refs      "doc cites a missing make target"     "defines no target"                 mut_doc_bad_target
