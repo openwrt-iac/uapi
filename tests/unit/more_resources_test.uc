@@ -1873,3 +1873,46 @@ t.describe('network.interfaces listen_port', () => {
 		t.assert_deep_equal(field_codes(interfaces.validate(merged, null, 'w', merged), 'listen_port'), [ 'out_of_range' ]);
 	});
 });
+
+// instance carries x-uapi-clear-on-omit on the three, so the Terraform provider leaves a removed
+// attribute out of its PUT, and that has to give the record to every dnsmasq instance again.
+t.describe('dhcp hosts, domains and cnames instance', () => {
+	let cases = [
+		[ 'dhcp.hosts', 'host', { mac: [ '02:00:00:00:00:01' ], ip: '192.168.1.50', name: 'nas' },
+		  { macs: [ '02:00:00:00:00:01' ], ip: '192.168.1.50', name: 'nas' }, { name: 'nas2' } ],
+		[ 'dhcp.domains', 'domain', { name: 'nas', ip: '192.168.1.10' },
+		  { name: 'nas', ip: '192.168.1.10' }, { ip: '192.168.1.11' } ],
+		[ 'dhcp.cnames', 'cname', { cname: 'www.lan', target: 'nas.lan' },
+		  { cname: 'www.lan', target: 'nas.lan' }, { target: 'nas2.lan' } ],
+	];
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let ctx = { request_id: "01hx0000000000000000000000" };
+
+	t.it('a PUT that leaves it out removes it, a PATCH that leaves it out keeps it, and a null removes it', () => {
+		for (let c in cases) {
+			let mod = loadfile('src/resources/' + c[0] + '.uc')();
+			t.assert_equal(mod.schema_properties.instance['x-uapi-clear-on-omit'], true, c[0]);
+			let h = handler.make(mod, { tx });
+			let rec = { '.type': c[1], '.anonymous': false, instance: 'main' };
+			for (let k, v in c[2]) rec[k] = v;
+			let conn = ubus.stub({ uci: { dhcp: { main: { '.type': 'dnsmasq', '.anonymous': false }, rec } } });
+			t.assert_equal(h.patch(conn, ctx, 'rec', c[4]).status, 200, c[0]);
+			t.assert_equal(conn._state.uci.dhcp.rec.instance, 'main', c[0]);
+			t.assert_equal(h.replace(conn, ctx, 'rec', c[3]).status, 200, c[0]);
+			t.assert_equal(conn._state.uci.dhcp.rec.instance, null, c[0]);
+			t.assert_equal(h.get_one(conn, ctx, 'rec').body.instance, null, c[0]);
+			t.assert_equal(h.patch(conn, ctx, 'rec', { instance: 'main' }).status, 200, c[0]);
+			t.assert_equal(conn._state.uci.dhcp.rec.instance, 'main', c[0]);
+			t.assert_equal(h.patch(conn, ctx, 'rec', { instance: null }).status, 200, c[0]);
+			t.assert_equal(conn._state.uci.dhcp.rec.instance, null, c[0]);
+		}
+	});
+
+	t.it('a stored list reads as its values joined with spaces, as dnsmasq.init reads it', () => {
+		for (let c in cases) {
+			let rec = { '.type': c[1], '.anonymous': false, instance: [ 'main', 'guest' ] };
+			for (let k, v in c[2]) rec[k] = v;
+			t.assert_equal(loadfile('src/resources/' + c[0] + '.uc')().fromUci(rec).instance, 'main guest', c[0]);
+		}
+	});
+});

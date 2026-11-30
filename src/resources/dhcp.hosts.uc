@@ -29,7 +29,7 @@ function fromUci(section) {
 		match_tag: (type(section.match_tag) == "array") ? section.match_tag : null,
 		dns: shell_bool(section.dns, false),
 		broadcast: (section.broadcast != null) ? shell_bool(section.broadcast, false) : null,
-		instance: section.instance ?? null,
+		instance: values.config_get(section.instance) ?? null,
 		runtime: {},
 	};
 }
@@ -158,7 +158,7 @@ return {
 		               description: "Duration like '12h', '30m', '1d', or plain seconds" },
 		broadcast:   { "x-uapi-read-nullable": true, type: "boolean",
 		               description: "Force broadcast replies for clients that need it" },
-		instance:    { type: ["string", "null"],
+		instance:    { type: ["string", "null"], "x-uapi-clear-on-omit": true,
 		               description: "Pin this reservation to a specific dhcp/dnsmasq instance (section name)" },
 		// No final dot: unbound's dnsmasq.sh (openwrt/packages) adds one to each name without removing the
 		// one that is there, and unbound does not start with the name that ends with two.
