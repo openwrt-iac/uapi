@@ -269,8 +269,14 @@ without uci state change.
    `unbound-uci-ext`, the write then watches the procd
    instances of the daemon that ran before it. It polls `service list`
    every 100 ms for 2 s, and an instance that procd reports as not running
-   counts as a failed reload. An instance that `service list` does not show
-   is being restarted, and does not count. The restore runs the same check.
+   counts as a failed reload, unless its exit code is 0: procd of OpenWrt main
+   shows an instance that it restarts that way until the cgroup of the old
+   process drains, and unbound exits 1 on a config that it refuses. Such an
+   instance must run again before the 2 s end, because procd does not try again
+   when its fork fails. Else the write keeps its commit and answers
+   `X-Reload-Status: unverified`. An instance that procd restarts when the write
+   starts is watched too. An instance that `service list` does not show is
+   being restarted, and does not count. The restore runs the same check.
    A reload of `dnsmasq` by a write that commits `dhcp` is judged by its
    config instead, because the
    `reload_service()` of dnsmasq.init sends SIGHUP right after procd restarts

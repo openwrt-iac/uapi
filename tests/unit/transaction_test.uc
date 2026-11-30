@@ -1195,6 +1195,19 @@ t.describe('transaction, daemons that must keep running after the reload', () =>
 		t.assert_equal(tx.default_watch(unbound([ UP, UP2, UP2, UP2, DOWN ]), [ "unbound" ], 2, 1)(), null);
 	});
 
+	// procd lists an instance that it restarts as stopped, with the exit code 0 of the old process,
+	// until its cgroup drains. A false failure restored the write and answered 500.
+	t.it('a stop with exit code 0 is a restart by procd, which has to end in the window', () => {
+		let draining = { running: false, exit_code: 0 };
+		t.assert_equal(tx.default_watch(unbound([ UP, draining, UP2 ]), [ "unbound" ], 2, 1)(), null);
+		t.assert_equal(tx.default_watch(unbound([ UP, draining, UP2, DOWN ]), [ "unbound" ], 2, 1)(),
+		               "unbound stopped after the reload, with exit code 1");
+		t.assert_deep_equal(tx.default_watch(unbound([ UP, draining ]), [ "unbound" ], 0, 0)(),
+		                    { unverified: "unbound was not running again 0 s after the reload, so whether it runs is unknown" });
+		t.assert_equal(tx.default_watch(unbound([ draining, UP2, DOWN ]), [ "unbound" ], 2, 1)(),
+		               "unbound stopped after the reload, with exit code 1");
+	});
+
 	function write(conn, states_of_check) {
 		let n = 0, reloads = 0;
 		return tx.transaction(conn, build_params({

@@ -39,6 +39,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A write that restarts unbound no longer fails while procd restarts it**.
+  On OpenWrt main, procd lists the instance that it restarts as stopped, with
+  the exit code 0 of the old process, until the cgroup of that process drains.
+  uapi read that as a stop, restored the previous config and answered `500
+  reload_failed_restored` with `unbound stopped after the reload, with exit code
+  0`, for a write that worked. A stop with exit code 0 no longer counts: procd
+  stops unbound with SIGTERM, on which it exits 0, and unbound exits 1 on a
+  config that it refuses. Such an instance must run again in the 2 s of the
+  watch, else the write keeps its commit and answers `X-Reload-Status:
+  unverified`. An instance that procd restarts when the write starts is watched
+  too. (#502)
 - **A write of `dhcp/hosts` refuses a `name` that ends with a dot**, with `422
   invalid_format` on `name`. unbound's `dnsmasq.sh` adds a dot to the name of
   the record that `add_extra_dns` makes from a host with `dns` set, without

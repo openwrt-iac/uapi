@@ -38,9 +38,12 @@ for an operator:
   does start again one that crashed too often. At boot, unbound starts 3 s
   after the last interface event, and a write before that leaves it alone.
 - **unbound is watched for 2 s.** When unbound runs, a write that reloads it
-  answers `500 reload_failed_restored` when an instance stops in the 2 s after
-  the reload. Its `reload_error` reads, for example, `unbound stopped after the
-  reload, with exit code 1`. A daemon that stops later still answers 2xx. While
+  answers `500 reload_failed_restored` when an instance stops with an error in
+  the 2 s after the reload. Its `reload_error` reads, for example, `unbound
+  stopped after the reload, with exit code 1`. A daemon that stops later still
+  answers 2xx. When procd restarts unbound and it does not run again in the
+  2 s, the write keeps its commit and answers `X-Reload-Status: unverified`.
+  While
   `/etc/init.d/unbound` exists, a `dhcp` or `system` write takes the lock of
   `unbound`. So such a write answers `423 locked` while a write to unbound, or
   another of these writes, runs.
