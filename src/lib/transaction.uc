@@ -176,7 +176,8 @@ function default_reload(services, budget, init_dir, action) {
 // and procd starts it again only 5 s later, to fail the same way. A reload of these services waits
 // for the daemons that ran before the write to keep running. Writes to two packages that restart
 // one daemon also take the lock of the package named after it, because a restart that one starts
-// would read as a stop to the other, and its config as the other's.
+// would read as a stop to the other, and its config as the other's. A daemon here must exit with
+// a code other than 0 on a config that it refuses, because the watch reads 0 as a restart by procd.
 const STAY_UP = { unbound: [ "unbound" ], "unbound-uci-ext": [ "unbound" ] };
 
 function stay_up_daemons(services) {
@@ -200,11 +201,15 @@ function instances(conn, daemons) {
 // The restore runs the same check, so it fails when the previous config does not bring the daemon
 // back either. An instance that `service list` does not show is being restarted, by `restart` or by
 // another writer, or the ubus call failed, so only one that procd reports as not running counts.
+// procd of OpenWrt main also reports an instance that it restarts as not running, with the exit
+// code of the old process, until the cgroup of that process drains. procd stops it with SIGTERM, on
+// which unbound exits 0, and unbound exits 1 on a config that it refuses. So an exit code of 0 is a
+// restart, which has to end before the window does: procd does not try again when its fork fails.
 function default_watch(conn, services, total_ms, step_ms) {
 	let names = stay_up_daemons(services);
 	if (length(names) == 0) return null;
 	let was = instances(conn, names);
-	let before = filter(keys(was), (k) => was[k].running);
+	let before = filter(keys(was), (k) => was[k].running || was[k].exit_code === 0);
 	if (length(before) == 0) return null;
 	return function(only) {
 		let watched = (only == null) ? before
@@ -212,11 +217,18 @@ function default_watch(conn, services, total_ms, step_ms) {
 		if (length(watched) == 0) return null;
 		for (let waited = 0; ; waited += step_ms) {
 			let now = instances(conn, names);
-			for (let k in watched)
-				if (now[k] != null && !now[k].running)
+			let restarting = null;
+			for (let k in watched) {
+				if (now[k] == null || now[k].running) continue;
+				if (now[k].exit_code !== 0)
 					return sprintf("%s stopped after the reload%s", split(k, "/")[0],
-					               (now[k]?.exit_code != null) ? sprintf(", with exit code %d", now[k].exit_code) : "");
-			if (waited >= total_ms) return null;
+					               (now[k].exit_code != null) ? sprintf(", with exit code %d", now[k].exit_code) : "");
+				restarting ??= split(k, "/")[0];
+			}
+			if (waited >= total_ms)
+				return (restarting == null) ? null
+					: { unverified: sprintf("%s was not running again %g s after the reload, so whether it runs is unknown",
+					                        restarting, total_ms / 1000) };
 			sleep(step_ms);
 		}
 	};
