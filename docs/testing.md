@@ -337,10 +337,10 @@ that is a curation-completeness question, and layer 8 is what answers it.
 ## Every gate ships with a demonstrated failure
 
 `make gate-selftest` breaks each gate on purpose and asserts it says so.
-Fifty-five probes across fifteen gates: the twelve `lint` sub-targets,
+Sixty-three probes across fifteen gates: the twelve `lint` sub-targets,
 `openapi-check`, `coverage` and `stage`, with each distinct rejection shape
-probed separately (twenty-four for `lint-openapi-shape`, seven for
-`lint-doc-refs`, six for `lint-lock-audit`, three each for `lint-defaults` and
+probed separately (twenty-four for `lint-openapi-shape`, eleven for
+`lint-defaults`, seven for `lint-doc-refs`, six for `lint-lock-audit`, three for
 `lint-conflict-markers`, two each for `lint-reserved` and `coverage`). It also
 makes one well-formed change that a gate must let through. It deprecates a CRUD
 field with a reason, and `lint-openapi-shape` must pass.
@@ -500,7 +500,10 @@ dead export is now reported, and all 135 real exports still pass.
   `as_word_list_or_null(...)`, `values.fw_enum(section.X, ...)`,
   `netifd_int(section.X)`, `netifd_string(section.X)` or `as_int(section.X)`,
   and the schema type includes `"null"` or the property carries
-  `x-uapi-read-nullable`.
+  `x-uapi-read-nullable`. It also fails when a resource with a flagged field is
+  missing from the set in `docs/adding-a-resource.md`, or when its row in
+  `docs/resources.md` does not say that fields carry the flag, and on the
+  reverse of each.
 - `lint-response-nullability` (3.0.0+): calls each resource's `fromUci` on a
   bare section, and once per value of a Request `proto` enum, and fails when a
   field that comes back null is not null-permitted in the Response schema.

@@ -1,7 +1,7 @@
 #!/usr/bin/ucode
 
-// Walks src/resources/*.uc and fails CI on three drift conditions in
-// schema_properties annotations vs fromUci:
+// Walks src/resources/*.uc and fails CI on four drift conditions in
+// schema_properties annotations vs fromUci and the docs:
 //
 //   1. fromUci has an unconditional default for a field, but schema_properties
 //      either lacks the field entirely OR has the field without `default: V`
@@ -22,6 +22,10 @@
 //      which naturally excludes both `view.X = ...` and the ternary form
 //      (because the ternary's left-hand expression starts with `(` not
 //      `normalize_bool`).
+//
+//   4. A resource with a flagged field is missing from the set that docs/adding-a-resource.md
+//      lists, or its row in docs/resources.md does not name the flag. Or the reverse: the set or a
+//      row names a resource without a flagged field.
 //
 // Patterns detected (in fromUci's returned dict literal):
 //   - <jsonkey>: <normalize_bool|platform_bool|shell_bool|fw_bool>(section.<ucikey>, true|false)
@@ -186,8 +190,7 @@ function check_clear_on_omit_type(content, fields) {
 	return errors;
 }
 
-function lint_file(path) {
-	let content = read_file(path);
+function lint_file(path, content) {
 	let base = basename(path);
 	let defaults = find_fromuci_defaults(content);
 	let errors = [];
@@ -219,21 +222,66 @@ function lint_file(path) {
 	return errors;
 }
 
+// A client author reads in these two docs which fields a client can leave out to clear them. Both
+// fell behind the code: the set missed sqm/queues, and the rows of network/interfaces, sqm/queues
+// and the dhcp records did not name the flag. The check is per resource, because the row of
+// network/interfaces sums up its openvpn options instead of naming each. A row counts when it says
+// that fields carry the flag, so that it can still name the flag in passing. A singleton such as
+// `system` has a path without a slash, so only the paths of real resources count.
+function check_flag_docs(paths, flagged) {
+	let errors = [];
+	let has = {}, known = {};
+	for (let p in flagged) has[p] = true;
+	for (let p in paths) known[p] = true;
+	let guide = read_file("docs/adding-a-resource.md");
+	let at = index(guide, "The set today is");
+	if (at < 0)
+		return [ "  docs/adding-a-resource.md: no sentence starts with \"The set today is\" to list the resources whose fields carry \"x-uapi-clear-on-omit\"" ];
+	let named = {};
+	for (let m in match(split(substr(guide, at), /\.\s/)[0], /`([a-z0-9_\/-]+)`/g))
+		if (known[m[1]]) named[m[1]] = true;
+	for (let p in flagged)
+		if (!named[p])
+			push(errors, sprintf("  docs/adding-a-resource.md: the set of flagged fields does not name `%s`, whose fields carry \"x-uapi-clear-on-omit\"", p));
+	for (let p in keys(named))
+		if (!has[p])
+			push(errors, sprintf("  docs/adding-a-resource.md: the set of flagged fields names `%s`, whose fields carry no \"x-uapi-clear-on-omit\"", p));
+	let rows = {};
+	for (let line in split(read_file("docs/resources.md"), "\n")) {
+		let m = match(line, /^\| `([a-z0-9_\/-]+)`/);
+		if (m && known[m[1]]) rows[m[1]] = !!match(line, /carr(y|ies) `x-uapi-clear-on-omit`/);
+	}
+	for (let p in flagged)
+		if (!(p in rows))
+			push(errors, sprintf("  docs/resources.md: no row starts with `%s`, whose fields carry \"x-uapi-clear-on-omit\"", p));
+		else if (!rows[p])
+			push(errors, sprintf("  docs/resources.md: the row of `%s` does not say which of its fields carry `x-uapi-clear-on-omit`", p));
+	for (let p, says in rows)
+		if (says && !has[p])
+			push(errors, sprintf("  docs/resources.md: the row of `%s` says that a field carries `x-uapi-clear-on-omit`, but none does", p));
+	return errors;
+}
+
 let resources = fs.lsdir("src/resources") ?? [];
 let all_errors = [];
+let paths = [], flagged = [];
 let count = 0;
-for (let fname in resources) {
+for (let fname in sort(resources)) {
 	if (substr(fname, length(fname) - 3) != ".uc") continue;
 	count++;
-	let errs = lint_file("src/resources/" + fname);
-	for (let e in errs) push(all_errors, e);
+	let content = read_file("src/resources/" + fname);
+	for (let e in lint_file("src/resources/" + fname, content)) push(all_errors, e);
+	let path = replace(substr(fname, 0, length(fname) - 3), ".", "/");
+	push(paths, path);
+	if (length(find_clear_on_omit_fields(content)) > 0) push(flagged, path);
 }
+for (let e in check_flag_docs(paths, flagged)) push(all_errors, e);
 
 if (length(all_errors) > 0) {
 	printf("FAIL: schema_properties annotations drift:\n");
 	for (let e in all_errors) printf("%s\n", e);
-	printf("\nFix the resource module, or document the exception in tests/lint_defaults.uc::ALLOWLIST.\n");
+	printf("\nFix the resource module or the doc. Only a fromUci default can be excused, in tests/lint_defaults.uc::ALLOWLIST.\n");
 	exit(1);
 }
 
-printf("OK: %d resources checked, schema_properties annotations consistent\n", count);
+printf("OK: %d resources checked, schema_properties annotations consistent, and the docs name the %d with flagged fields\n", count, length(flagged));
