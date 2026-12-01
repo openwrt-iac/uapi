@@ -161,10 +161,11 @@ The handler checks it against the fields that a request names, other than a
 value that the request sends back as the read gives it, and an entry of
 `openapi_write_conditional` holds only while `validate()` refuses the same
 values. `tests/unit/write_overlay_test.uc` (3.2.0+) checks each one against the
-fixtures
-of its module. A value just past the keyword must be refused in every case, with
-the keyword's own code in at least one of them, and the value at it must pass in
-at least one case. A `pattern` has no value at it, because none can be derived
+fixtures of its module. An `x-uapi-pattern-message` there is no bound but the
+message of the pattern beside it, so the test leaves it out. A value just past
+the keyword must be refused in every case, with the keyword's own code in at
+least one of them, and the value at it must pass in at least one case. A
+`pattern` has no value at it, because none can be derived
 from a regex: it is probed with the values among `x`, `x.`, `0`, the empty
 string, a newline, a space, `#`, `[` and a backslash that the regex refuses, and
 the module's own tests cover the values that it takes. The entries of

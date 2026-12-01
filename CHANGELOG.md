@@ -20,6 +20,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `unverified`**: procd restarted unbound, and unbound did not run again in the
   2 s of its watch (#502). `docs/operations.md` said it, but the spec,
   `docs/errors.md` and `docs/raw.md` did not. The wire does not change. (#507)
+- **A refused name of `dhcp/hosts`, `dhcp/domains` or `dhcp/cnames` says why
+  in words.** The `422 invalid_format` on `name` of `dhcp/hosts` and
+  `dhcp/domains`, and on `cname` and `target` of `dhcp/cnames`, answered `must
+  match` and the regex of the field, of up to 153 characters, so a client could
+  not tell that a final dot was the cause. It now answers, for example, `must
+  not end with a dot`. The code and the field do not change, and the spec
+  keeps the pattern. (#508)
 
 ## [4.1.0] - 2026-12-01
 

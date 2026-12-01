@@ -262,7 +262,7 @@ _check_value = function(spec, val, field_path, errs) {
 		let re = regexp(spec.pattern);
 		if (re != null && !values.whole_match(val, re)) {
 			push(errs, { field: field_path, code: "invalid_format",
-			             message: sprintf("must match %s", spec.pattern) });
+			             message: spec["x-uapi-pattern-message"] ?? sprintf("must match %s", spec.pattern) });
 			string_refused = true;
 		}
 	}
@@ -317,7 +317,11 @@ check_schema_types = function(schema_properties, body, prefix) {
 // The request half of a property: its x-uapi-write keywords over the rest, at every depth.
 function request_spec(spec) {
 	if (type(spec) != "object") return spec;
-	let w = (type(spec["x-uapi-write"]) == "object") ? { ...spec, ...spec["x-uapi-write"] } : spec;
+	let o = spec["x-uapi-write"];
+	let w = (type(o) == "object") ? { ...spec, ...o } : spec;
+	// A message names the rules of the pattern beside it, which a write pattern does not share.
+	if (type(o) == "object" && exists(o, "pattern") && !exists(o, "x-uapi-pattern-message"))
+		delete w["x-uapi-pattern-message"];
 	if (type(w.properties) == "object") {
 		let p = {};
 		for (let k, s in w.properties) p[k] = request_spec(s);

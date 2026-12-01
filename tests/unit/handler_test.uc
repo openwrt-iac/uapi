@@ -1489,6 +1489,16 @@ t.describe('handler schema check: enum / min-max / pattern / items', () => {
 		t.assert_true(err_for(r, "slug", "invalid_format") != null);
 	});
 
+	t.it('pattern: a message replaces the regex, and a write pattern does not take the message of the read one', () => {
+		let props = handler.request_properties({
+			f: { type: "string", pattern: "^[^ ]*$", "x-uapi-pattern-message": "must not hold a space",
+			     "x-uapi-write": { pattern: "^[a-z]*$" } },
+			g: { type: "string", "x-uapi-write": { pattern: "^[a-z]*$", "x-uapi-pattern-message": "must be lowercase letters" } },
+		});
+		t.assert_deep_equal(map(handler.check_schema_types(props, { f: "A", g: "A" }), (e) => [ e.field, e.message ]),
+		                    [ [ "f", "must match ^[a-z]*$" ], [ "g", "must be lowercase letters" ] ]);
+	});
+
 	t.it('items: wrong type per element with indexed path', () => {
 		let c = ubus.stub({ uci: { constraintest: {} } });
 		let r = constraints.create(c, ctx(), { tags: ["a", 2, "b"] });

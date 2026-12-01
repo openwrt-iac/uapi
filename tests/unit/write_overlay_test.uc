@@ -54,6 +54,7 @@ function bound_keywords(kws, parts, element, out) {
 function overlay_of(spec) {
 	if (type(spec) != "object") return {};
 	let km = { ...(spec["x-uapi-write"] ?? {}) };
+	delete km["x-uapi-pattern-message"];
 	let p = {};
 	for (let k, s in spec.properties ?? {}) {
 		let child = overlay_of(s);

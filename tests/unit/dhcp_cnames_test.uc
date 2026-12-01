@@ -98,6 +98,17 @@ t.describe('dhcp/cnames names', () => {
 	t.it('refuses a final dot, from which unbound makes a name that ends with two', () => {
 		let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan.', target: 'nas.lan.' });
 		t.assert_deep_equal(fields(r.body.errors), [ "cname:invalid_format", "target:invalid_format" ]);
+		for (let e in r.body.errors)
+			t.assert_true(index(e.message, "no final dot") >= 0, e.field);
+	});
+
+	t.it('names in the message of target the rule that a refused name breaks', () => {
+		for (let name, rule in { '-nas': 'starts with', 'nas-': 'ends with', 'foo.bar_': 'ends with', '10.0.0.1': 'also hold a letter' }) {
+			let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name });
+			t.assert_true(index(r.body.errors[0].message, rule) >= 0, name);
+		}
+		for (let name in [ 'nas_', '1-2' ])
+			t.assert_equal(h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name }).status, 200, name);
 	});
 
 	t.it('refuses a target of digits and dots, as LuCI\'s hostname datatype does', () => {
