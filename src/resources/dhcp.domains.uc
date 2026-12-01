@@ -64,6 +64,6 @@ return {
 		ip:       { "x-uapi-read-nullable": true, type: "string",
 		            description: "IPv4 or IPv6 address without a prefix length, LuCI's IP address. dnsmasq skips a domain without one." },
 		instance: { type: ["string", "null"], "x-uapi-clear-on-omit": true,
-		            description: "The dhcp/dnsmasq section (instance) whose hosts file gets this record. Unset, every instance gets it. unbound ignores it. LuCI's form does not show it." },
+		            description: "The dhcp/dnsmasq section (instance) whose hosts file gets this record. Unset, every instance gets it. A write refuses a name that no dhcp/dnsmasq section has, with `422 conflict`. A stored list of two or more values reads as those values joined with spaces, as dnsmasq.init reads it, and so names no section. Such a value, or a stored name that no section has, blocks every write of the record until a write sets `instance` or clears it. unbound ignores it. LuCI's form does not show it." },
 	},
 };

@@ -68,6 +68,15 @@ t.describe('dhcp.cnames validate', () => {
 		t.assert_deep_equal(fields(cnames.validate({ cname: 'www', target: 'nas', instance: 'lan' }, c)),
 		                    [ "instance:conflict" ]);
 	});
+
+	t.it('reads a stored list of one value as that section, and refuses every write while a list of two names none', () => {
+		let c = box({ c: { '.type': 'cname', '.anonymous': false, cname: 'www.lan', target: 'nas.lan', instance: [ 'main' ] } });
+		t.assert_equal(h.get_one(c, ctx, 'c').body.instance, 'main');
+		t.assert_equal(h.patch(c, ctx, 'c', { target: 'nas2.lan' }).status, 200);
+		c._state.uci.dhcp.c.instance = [ 'main', 'guest' ];
+		t.assert_deep_equal(fields(h.patch(c, ctx, 'c', { target: 'nas3.lan' }).body.errors), [ "instance:conflict" ]);
+		t.assert_equal(h.patch(c, ctx, 'c', { target: 'nas3.lan', instance: null }).status, 200);
+	});
 });
 
 t.describe('dhcp/cnames names', () => {

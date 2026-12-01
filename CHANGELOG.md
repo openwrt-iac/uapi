@@ -6,6 +6,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The description of `instance` in `dhcp/hosts`, `dhcp/domains` and
+  `dhcp/cnames` says what a client sees.** On `dhcp/hosts` it now says that
+  unset means every instance, as the two others say. All three say that a
+  write refuses a name that no `dhcp/dnsmasq` section has, that a stored list
+  of two or more values names no section, and that such a value blocks every
+  write of the record. On `dhcp/hosts` it also says that odhcpd and unbound
+  ignore it. A client that knows only the spec, such as an agent of uapi-mcp,
+  learned none of this. The wire does not change. (#507)
+- **The description of `X-Reload-Status` names the third cause of
+  `unverified`**: procd restarted unbound, and unbound did not run again in the
+  2 s of its watch (#502). `docs/operations.md` said it, but the spec,
+  `docs/errors.md` and `docs/raw.md` did not. The wire does not change. (#507)
+
 ## [4.1.0] - 2026-12-01
 
 This release adds `dhcp/domains` and `dhcp/cnames`, the cause of a failed
