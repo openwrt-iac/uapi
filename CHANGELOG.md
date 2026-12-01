@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A refused name of `dhcp/hosts`, `dhcp/domains` or `dhcp/cnames` says why
+  in words.** The `422 invalid_format` on `name` of `dhcp/hosts` and
+  `dhcp/domains`, and on `cname` and `target` of `dhcp/cnames`, answered `must
+  match` and the regex of the field, of up to 153 characters, so a client could
+  not tell that a final dot was the cause. It now answers, for example, `must
+  not end with a dot`. The code and the field do not change, and the spec
+  keeps the pattern. (#508)
+
 ## [4.1.0] - 2026-12-01
 
 This release adds `dhcp/domains` and `dhcp/cnames`, the cause of a failed
