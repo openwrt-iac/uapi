@@ -506,6 +506,7 @@ t.describe('dhcp/hosts refuses a final dot in a written name', () => {
 		let r = h.create(box(), ctx, { id: 'h', name: 'nas.lan.', macs: [ 'aa:00:00:00:00:09' ], ip: '192.168.1.92' });
 		t.assert_equal(r.status, 422);
 		t.assert_deep_equal(map(r.body.errors, (e) => e.field + ":" + e.code), [ "name:invalid_format" ]);
+		t.assert_equal(r.body.errors[0].message, "must not end with a dot");
 		t.assert_equal(h.create(box(), ctx, { id: 'h', name: 'nas.lan', macs: [ 'aa:00:00:00:00:09' ], ip: '192.168.1.92' }).status, 200);
 	});
 

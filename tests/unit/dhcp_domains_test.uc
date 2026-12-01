@@ -92,6 +92,8 @@ t.describe('dhcp/domains name', () => {
 	t.it('refuses a final dot, from which unbound makes a name that ends with two, and keeps a stored one', () => {
 		let r = h.create(box(), ctx, { id: 'd', name: 'nas.lan.', ip: '10.0.0.1' });
 		t.assert_deep_equal(fields(r.body.errors), [ "name:invalid_format" ]);
+		t.assert_equal(r.body.errors[0].message, domains.schema_properties.name["x-uapi-write"]["x-uapi-pattern-message"]);
+		t.assert_true(index(r.body.errors[0].message, "no final dot") >= 0);
 		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: 'nas.lan.', ip: '10.0.0.1' } });
 		t.assert_equal(h.patch(c, ctx, 'd', { ip: '10.0.0.2' }).status, 200);
 		t.assert_equal(c._state.uci.dhcp.d.name, 'nas.lan.');
@@ -115,6 +117,14 @@ t.describe('dhcp/domains name', () => {
 			t.assert_equal(r.status, 422, name);
 			t.assert_equal(r.body.errors[0].field, 'name', name);
 		}
+	});
+
+	t.it('names in its message the rule that a refused name breaks', () => {
+		for (let name, rule in { '-nas': 'starts with', 'nas-': 'ends with', 'a-b_': 'ends with', 'nas..lan': 'labels of 1 to 63' }) {
+			let r = h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' });
+			t.assert_true(index(r.body.errors[0].message, rule) >= 0, name);
+		}
+		t.assert_equal(h.create(box(), ctx, { id: 'd', name: 'nas_', ip: '10.0.0.1' }).status, 200);
 	});
 
 	t.it('keeps a stored single word that LuCI would refuse, and takes a write of another field', () => {

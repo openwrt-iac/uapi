@@ -141,15 +141,20 @@ const WRITE_OVERLAY = "x-uapi-write";
 // module schema, so that keeps the form, and tests/unit/write_overlay_test.uc reads each fixture
 // case against these keywords.
 const READ_OVERLAY = "x-uapi-read";
+// The text that the handler answers when a value does not match the pattern beside it, for a regex
+// that a client cannot read. The spec keeps the pattern.
+const PATTERN_MESSAGE = "x-uapi-pattern-message";
 
 function strip_marker(v) {
 	if (type(v) != "object" || (!exists(v, READ_NULLABLE) && !exists(v, MULTILINE)
-	                            && !exists(v, WRITE_OVERLAY) && !exists(v, READ_OVERLAY))) return v;
+	                            && !exists(v, WRITE_OVERLAY) && !exists(v, READ_OVERLAY)
+	                            && !exists(v, PATTERN_MESSAGE))) return v;
 	let out = { ...v };
 	delete out[READ_NULLABLE];
 	delete out[MULTILINE];
 	delete out[WRITE_OVERLAY];
 	delete out[READ_OVERLAY];
+	delete out[PATTERN_MESSAGE];
 	return out;
 }
 

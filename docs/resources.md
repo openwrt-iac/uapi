@@ -14,9 +14,10 @@ resource's `*Request` schema, a property marked `x-uapi-read-nullable` has
 paragraph explains, the keywords under a property's `x-uapi-write` (such as
 `minimum: 68` on `mtu`) apply only in the `*Request` schema, those under its
 `x-uapi-read` (the integer type of a route `table`) only in the `*Response`
-schema, a string marked `x-uapi-multiline` takes a newline on write, and `id`,
-`managed` and `runtime` are stamped by the framework rather than declared by the
-module. For the two halves, read `build/openapi.json`.
+schema, a string marked `x-uapi-multiline` takes a newline on write, an
+`x-uapi-pattern-message` beside a `pattern` is the message of a refusal by that
+pattern, and `id`, `managed` and `runtime` are stamped by the framework rather
+than declared by the module. For the two halves, read `build/openapi.json`.
 
 `x-uapi-read-nullable` marks a property a read can answer null for, and widens
 its type (and
