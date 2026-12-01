@@ -141,6 +141,14 @@ t.describe('dhcp.hosts.validate', () => {
 		t.assert_equal(wrong[0].code, 'conflict');
 	});
 
+	t.it('reads a stored list of instances as dnsmasq.init does, so a list of two names no section', () => {
+		let conn = ubus.stub({ uci: { dhcp: { main: { '.type': 'dnsmasq' }, guest: { '.type': 'dnsmasq' } } } });
+		let read = (instance) => hosts.fromUci({ '.name': 'h', '.anonymous': false, '.type': 'host', instance }).instance;
+		t.assert_equal(read([ 'main' ]), 'main');
+		let errs = hosts.validate({ macs: ['aa:bb:cc:dd:ee:ff'], ip: '10.0.0.1', instance: read([ 'main', 'guest' ]) }, conn);
+		t.assert_equal(filter(errs, (e) => e.field == 'instance')[0]?.code, 'conflict');
+	});
+
 	t.it('rejects malformed IPv4', () => {
 		let errs = hosts.validate({ macs: ['aa:bb:cc:dd:ee:ff'], ip: '999.0.0.1' }, null);
 		let ip_errs = filter(errs, function(e) { return e.field == "ip"; });

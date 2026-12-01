@@ -70,6 +70,15 @@ t.describe('dhcp.domains validate', () => {
 		t.assert_deep_equal(fields(domains.validate({ name: 'nas', ip: '10.0.0.1', instance: 'lan' }, c)),
 		                    [ "instance:conflict" ]);
 	});
+
+	t.it('reads a stored list of one value as that section, and refuses every write while a list of two names none', () => {
+		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: 'nas', ip: '10.0.0.1', instance: [ 'main' ] } });
+		t.assert_equal(h.get_one(c, ctx, 'd').body.instance, 'main');
+		t.assert_equal(h.patch(c, ctx, 'd', { ip: '10.0.0.2' }).status, 200);
+		c._state.uci.dhcp.d.instance = [ 'main', 'main' ];
+		t.assert_deep_equal(fields(h.patch(c, ctx, 'd', { ip: '10.0.0.3' }).body.errors), [ "instance:conflict" ]);
+		t.assert_equal(h.patch(c, ctx, 'd', { ip: '10.0.0.3', instance: null }).status, 200);
+	});
 });
 
 t.describe('dhcp/domains name', () => {
