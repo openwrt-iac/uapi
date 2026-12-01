@@ -59,7 +59,7 @@ return {
 	openapi_required: ["name", "ip"],
 	schema_properties: {
 		name:     { "x-uapi-read-nullable": true, type: "string", pattern: "^[^ \t]*$",
-		            "x-uapi-write": { pattern: NAME_WRITE },
+		            "x-uapi-write": { pattern: NAME_WRITE, "x-uapi-pattern-message": "must be a host name of letters, digits, underscores, dashes and dots, with labels of 1 to 63 characters and no final dot" },
 		            description: "Hostname that dnsmasq answers with `ip`, LuCI's Hostname. A write takes letters, digits, underscores, dashes and dots, in the shape that LuCI's `hostname` datatype takes, with the limits of a DNS name, which unbound enforces: labels of 1 to 63 characters, and at most 253 characters in all. A write also refuses the final dot that LuCI takes: unbound's `dnsmasq.sh` adds a dot to the name of the record that `add_extra_dns` makes, without removing the one that is there, and unbound does not start with a name that ends with two. LuCI also refuses a name with a dot that holds only digits and dots, such as `10.0.0.1`, but a write takes it. A read also gives another single word. A stored value with a space or a tab is an error of the section and blocks every write of it: dnsmasq.init makes each word a name of the address, and unbound takes the whole value as one name. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and blocks a write the same way." },
 		ip:       { "x-uapi-read-nullable": true, type: "string",
 		            description: "IPv4 or IPv6 address without a prefix length, LuCI's IP address. dnsmasq skips a domain without one." },

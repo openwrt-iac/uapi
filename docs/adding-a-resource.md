@@ -342,7 +342,10 @@ with a value just past it in every fixture case of the module, and
 checks that it takes a write, also a PUT of the read, and is not swept. A
 `pattern` is probed only with values that the regex refuses, because no value
 that a regex accepts can be derived from it, so the module's own tests must
-cover the values it takes. A
+cover the values it takes. A refusal of a `pattern` reads `must match
+<pattern>`. When a client cannot read the regex, put the message beside the
+pattern as `"x-uapi-pattern-message"`, such as `"must not end with a dot"` on
+the `name` of `dhcp/hosts`, and have the module's tests check it. A
 nested property takes the marker in the same way, such as `match.device` on
 `firewall/nat`, and the test probes it under the path that `validate()`
 reports. An element under `items` takes it too, and the test probes it as the

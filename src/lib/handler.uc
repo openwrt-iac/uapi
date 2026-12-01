@@ -262,7 +262,7 @@ _check_value = function(spec, val, field_path, errs) {
 		let re = regexp(spec.pattern);
 		if (re != null && !values.whole_match(val, re)) {
 			push(errs, { field: field_path, code: "invalid_format",
-			             message: sprintf("must match %s", spec.pattern) });
+			             message: spec["x-uapi-pattern-message"] ?? sprintf("must match %s", spec.pattern) });
 			string_refused = true;
 		}
 	}
