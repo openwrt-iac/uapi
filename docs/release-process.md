@@ -107,18 +107,23 @@ sweep that never happened.
 
 ## Release lines and calendar
 
-Three kinds of branch carry the releases of the current major:
+Three kinds of branch carry the releases of 4.x and later:
 
 - **`main` carries the latest minor and its patches.** A PR targets `main`
   when a patch can carry it: a bug fix or a security fix with no surface
   change, docs, tests, or CI that changes no artifact. A patch is tagged on
   `main` when a fix must ship, with no calendar.
-- **`next` prepares the next minor.** A PR targets `next` when a patch cannot
-  carry it: an addition to the wire surface, any other change that
+- **`next` prepares the next release.** A PR targets `next` when a patch
+  cannot carry it: an addition to the wire surface, any other change that
   `docs/versioning.md` puts in a minor, or a refactor. So `main` can take a
-  patch at any time.
+  patch at any time. The next release from `next` is a minor, or a major
+  when the preparation branch of the major merged into it (see A major).
 - **A maintenance line, `release/<major>.<minor>.x`, carries the patches of
-  a minor that a release of OpenWrt ships.** See the section below.
+  a minor that a release of OpenWrt ships, or of the last minor of the
+  previous major.** See the sections below.
+
+The breaking changes of the next major wait on its preparation branch (see A
+major).
 
 When a security fix needs a new field, the fix goes to `main` without the
 field if it can, and the field goes to `next`. If the fix cannot work without
@@ -128,8 +133,10 @@ minor of the calendar takes the number after it.
 
 `next` has the same required checks as `main`. Its ruleset is a copy of the
 one of `main`, named `next: required checks`, with the repository admin role
-as bypass actor, as for a major preparation branch (below). This lets an admin
-push the rebases.
+as bypass actor (`actor_type: "RepositoryRole"`, `actor_id: 5`,
+`bypass_mode: "always"`). The checks stay required on pull requests to
+`next`, and an admin can push the rebases. Without the bypass, a ruleset on
+a branch rejects direct pushes.
 
 After each merge into `main`, rebase `next` onto `main`, then rebase each open
 PR on `next` onto it. `CHANGELOG.md` is where the conflicts come: the entries
@@ -144,7 +151,7 @@ only the entries of that section.
 
 A minor ships once a month, on the first Monday, from `next`. If no PR merged
 into `next` since the last minor, that month has no minor. The calendar
-started with 4.1.0.
+started with 4.1.0. A major takes the place of the minor of its month.
 
 On the Thursday before, cut the release branch from `next` and open the
 release PR. PRs on `next` wait for the tag. Before the tag:
@@ -157,7 +164,7 @@ release PR. PRs on `next` wait for the tag. Before the tag:
    release PR against `main`. A conflict that a rebase of `next` resolved
    reaches `main` through no other PR.
 
-### A minor from `next`
+### A minor or a major from `next`
 
 1. Rebase `next` onto `main`.
 2. Cut `release/v<version>` from `next`, and follow the release flow below.
@@ -191,8 +198,8 @@ minor its patches while OpenWrt supports the release.
   bug is there too, and its entry follows the rule of a carried change (see
   Changelog).
 - Tag the patches of the line on the line. After each tag, copy its section
-  into the `CHANGELOG.md` of `main`. Unlike for the line of an old major
-  (below), the entries of `main` stay under `## [Unreleased]`: the fix also
+  into the `CHANGELOG.md` of `main`. Unlike for `v3` (below), the entries
+  of `main` stay under `## [Unreleased]`: the fix also
   ships in the next patch of `main`, and its notes must name it. Then a PR on
   the `openwrt-XX.YY` branch of openwrt/packages updates uapi to the patch.
 - `release-apk` marks a release Latest only when its version is the highest,
@@ -200,44 +207,45 @@ minor its patches while OpenWrt supports the release.
   latest minor. The users of that release of OpenWrt get the patch from the
   feed of OpenWrt.
 
-## Major preparation branch
+## A major
 
-A major's breaking work lands on a preparation branch cut from `main` (`v4`
-for 4.x), not on `main` itself. Breaking-change PRs target the preparation
-branch. Additive PRs keep targeting `next`, and fixes `main`, so minors
-and patches keep shipping while the major is in flight.
+A major ships from `next`, as a minor does. Until then, its breaking changes
+wait on a preparation branch named after the major (`v5` for 5.x), so that
+`main` and `next` keep shipping patches and minors while the major is in
+flight.
 
-- The preparation branch carries the same required checks as `main`: `unit`,
-  `lint`, `integration`, `entry` and `package`, with the branch up to date
-  before the merge (strict). Create the ruleset when the branch is created,
-  by copying the `main` ruleset and setting its name to
-  `<branch>: required checks` and its `conditions.ref_name.include` to
-  `["refs/heads/<branch>"]`. Every future major preparation branch gets the
-  same ruleset. The two rulesets differ in one thing: the `main` ruleset has
-  no bypass actor, so nobody can bypass it, and the preparation branch
-  ruleset lets the repository admin role bypass it (`actor_type:
-  "RepositoryRole"`, `actor_id: 5`, `bypass_mode: "always"`). The checks stay
-  required on pull requests to the branch, and an admin can push the branch
-  directly for the rebases below (without the bypass, a ruleset on a branch
-  rejects direct pushes).
-- Rebase the preparation branch onto `main` after every merge into `main`,
-  so breaking PRs start from a current base and conflicts stay small.
-- Until the release, the preparation branch still serves the current API
-  prefix. The mount move is the last commit before the tag.
-- At release time: cut the maintenance branch of the old major from `main`
-  (`v3` for 3.x), with a copy of the `main` ruleset that has no bypass actor.
-  Rebase the preparation branch onto `main` one last time, merge it into
-  `main`, delete it and its ruleset, then run the release flow below. From then,
-  a fix of the old major lands on its maintenance branch by PR, and is carried
-  to `main` when it applies there. The old major's releases are tagged on its
-  maintenance branch. After such a tag, copy the new section of its
-  `CHANGELOG.md` into the one of `main`, and take out of the `[Unreleased]`
-  of `main` each entry that the section carries, so the released sections of
-  both branches carry the same entries. A carried entry keeps the number of
-  its `main` PR at its end (see Changelog below).
+- A breaking PR targets the preparation branch. Additive PRs keep targeting
+  `next`, and fixes `main`.
+- Cut the preparation branch from `main`. Its ruleset is a copy of the one of
+  `next`, named `<branch>: required checks`, with its
+  `conditions.ref_name.include` set to `["refs/heads/<branch>"]`. Its bypass
+  actor lets an admin push the rebases.
+- Rebase the preparation branch onto `main` after every merge into `main`, so
+  breaking PRs start from a current base and conflicts stay small.
+- A removal or a rename needs a deprecation in a release of the current major
+  (`CLAUDE.md`, API contract). The deprecation targets `next`, and ships in a
+  minor before the major.
+- Until the release, the preparation branch serves the current API prefix.
+  The mount move is its last commit.
+- Just before the major, rebase the preparation branch onto `next`, merge it
+  into `next` by PR, and delete it and its ruleset. Then cut the release
+  branch from `next`, as for a minor.
+- The last minor of the old major gets the maintenance line of the section
+  above, with the same rules, when a release of OpenWrt ships it or when a
+  security fix must reach it (`SECURITY.md`, Supported versions). Cut the
+  line from the parent of the first commit that the release PR of the major
+  put on `main`.
 
-`v4` went through this on 2026-11-21: `main` carries 4.x, and `v3` carries 3.x
-from 3.5.0 on.
+### `v3`, the line of 3.x
+
+4.0.0 shipped from a preparation branch, `v4`, which merged into `main` on
+2026-11-21. `v3` carries 3.x from 3.5.0 on, with the rules of that time. A fix
+of 3.x lands on `v3` by PR, and goes to `main` when it applies there. The 3.x
+releases are tagged on `v3`. After such a tag, copy the new section of its
+`CHANGELOG.md` into the one of `main`, and take out of the `[Unreleased]` of
+`main` each entry that the section carries, so the released sections of both
+branches carry the same entries. A carried entry keeps the number of its
+`main` PR at its end (see Changelog below).
 
 ## Release flow
 
@@ -245,7 +253,7 @@ from 3.5.0 on.
 
 uapi cuts no release candidate while it has few declared users. Before a
 major, the maintainers of the downstream clients, the Terraform provider and
-uapi-mcp, review the migration guide and the spec of `main`. uapi fixes what
+uapi-mcp, review the migration guide and the spec of `next`. uapi fixes what
 they report before the tag. An RC makes sense again when uapi is in the
 official OpenWrt package feeds and has outside users.
 
@@ -273,8 +281,8 @@ that names `main` names `v3` for it. A patch of a maintenance line takes them
 on its branch the same way.
 
 1. **Cut a release branch**, `release/v<version>`: from `main` for a patch,
-   and from `next` for a minor (see Release lines and calendar). For a major,
-   do the downstream review above first.
+   and from `next` for a minor or a major (see Release lines and calendar).
+   For a major, do the downstream review above first.
 2. **Update `VERSION`** to the target value. **Regenerate** the OpenAPI:
    `make openapi`. Commit.
 3. **Close the changelog section.** Run `scripts/changelog-missing.sh
@@ -459,7 +467,7 @@ Before tagging:
 - [ ] Candidate sweep done for this version number (see above), and its
   outcome noted even if nothing was eligible.
 - [ ] For a major: the maintainers of the Terraform provider and uapi-mcp
-  reviewed the migration guide and the spec of `main`, and what they reported
+  reviewed the migration guide and the spec of `next`, and what they reported
   is fixed.
 - [ ] `VERSION` matches the target tag.
 - [ ] `build/openapi.json`'s `info.version` matches (`make openapi-check`).
