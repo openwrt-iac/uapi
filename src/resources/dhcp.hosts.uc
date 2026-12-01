@@ -159,7 +159,7 @@ return {
 		broadcast:   { "x-uapi-read-nullable": true, type: "boolean",
 		               description: "Force broadcast replies for clients that need it" },
 		instance:    { type: ["string", "null"], "x-uapi-clear-on-omit": true,
-		               description: "Pin this reservation to a specific dhcp/dnsmasq instance (section name)" },
+		               description: "The dhcp/dnsmasq section (instance) that serves this reservation, LuCI's Instance. Unset, every instance serves it. A write refuses a name that no dhcp/dnsmasq section has, with `422 conflict`. A stored list reads as its values joined with spaces, as dnsmasq.init reads it, and then names no section." },
 		// No final dot: unbound's dnsmasq.sh (openwrt/packages) adds one to each name without removing the
 		// one that is there, and unbound does not start with the name that ends with two.
 		name:          { type: ["string", "null"], "x-uapi-write": { pattern: "(^|[^.])$" },
