@@ -102,6 +102,22 @@ t.describe('odhcpd_leases.read', () => {
 		t.assert_equal(r[1].expires_at, null);
 	});
 
+	t.it('reads the reply of odhcpd since d81c530c, keyed by the uci interface with the device inside', () => {
+		let by_iface = { interface: {
+			uapi6: { device: "uapi6a", leases: REPLY.device.uapi6a.leases },
+			lan: { device: "br-lan", leases: REPLY.device["br-lan"].leases },
+		} };
+		t.assert_deep_equal(without_expiry(with_reply(by_iface, (c) => odhcpd_leases.read(c))),
+		                    without_expiry(with_reply(REPLY, (c) => odhcpd_leases.read(c))));
+	});
+
+	t.it('lists an address once when two uci interfaces on one device both give it, since ip is the id', () => {
+		let l = REPLY.device.uapi6a.leases;
+		let r = with_reply({ interface: { lan: { device: "br-lan", leases: l }, lan6: { device: "br-lan", leases: l } } },
+		                   (c) => odhcpd_leases.read(c));
+		t.assert_deep_equal(map(r, (e) => [ e.interface, e.ip ]), [ [ "br-lan", "fd99:6::aed" ] ]);
+	});
+
 	t.it('reads no lease when odhcpd does not run', () => {
 		t.assert_deep_equal(with_reply({ _error: 'Not found' }, (c) => odhcpd_leases.read(c)), []);
 		t.assert_deep_equal(with_reply(null, (c) => odhcpd_leases.read(c)), []);

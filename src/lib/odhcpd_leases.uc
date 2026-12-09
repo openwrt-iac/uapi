@@ -43,22 +43,32 @@ function escape_hostname(s) {
 function read(conn) {
 	let reply = null;
 	try { reply = conn.call("dhcp", "ipv6leases", {}); } catch (e) {}
-	let now = time(), leases = [];
-	for (let dev, d in reply?.device)
+	// odhcpd keys the reply by the device, as in OpenWrt 25.12, and by the uci interface with the
+	// device inside since openwrt/odhcpd d81c530c, which OpenWrt main took on 2026-12-05.
+	let ifaces = [];
+	for (let dev, d in reply?.device) push(ifaces, { ...d, device: dev });
+	for (let name, d in reply?.interface) push(ifaces, d);
+	let now = time(), leases = [], seen = {};
+	for (let d in ifaces)
 		for (let l in d.leases) {
 			if (index(l.flags, "bound") < 0) continue;
 			let na = l["ipv6-addr"] != null, valid = l.valid & 0xffffffff;
-			for (let a in na ? l["ipv6-addr"] : l["ipv6-prefix"])
+			for (let a in na ? l["ipv6-addr"] : l["ipv6-prefix"]) {
+				// ip is the id and the cursor key, and two uci interfaces on one device can each
+				// give the same address.
+				if (seen[a.address]) continue;
+				seen[a.address] = true;
 				push(leases, {
 					duid: l.duid,
 					iaid: sprintf("%x", l.iaid & 0xffffffff),
 					hostname: (l.hostname == "") ? null : escape_hostname(l.hostname),
-					interface: dev,
+					interface: d.device,
 					ia_type: na ? "IA_NA" : "IA_PD",
 					ip: a.address,
 					prefix_length: na ? null : a["prefix-length"],
 					expires_at: (valid == 0xffffffff) ? null : now + valid,
 				});
+			}
 		}
 	return leases;
 }
