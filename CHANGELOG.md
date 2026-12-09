@@ -8,6 +8,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`dhcp/leases?family=v6` and the lease count of `dhcp/servers` read the
+  leases of odhcpd on OpenWrt main again.** Since openwrt/odhcpd d81c530c,
+  which OpenWrt main took on 2026-12-05, `ubus call dhcp ipv6leases` keys the
+  leases by the uci interface, with the device inside, and no longer by the
+  device. uapi read only the old shape, so it gave no IPv6 lease on OpenWrt
+  main. It now reads both. OpenWrt 25.12 keeps the old shape. (#510)
 - **The description of `instance` in `dhcp/hosts`, `dhcp/domains` and
   `dhcp/cnames` says what a client sees.** On `dhcp/hosts` it now says that
   unset means every instance, as the two others say. All three say that a

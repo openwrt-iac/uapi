@@ -139,8 +139,13 @@ read-only collection, and a writable one puts it in its item view.
   and writes it from a timer, up to one second after a change. When odhcpd does
   not run, the list is empty.
 - **Lock.** None; reads only.
-- **Format.** odhcpd gives the leases of each device on which it serves
-  DHCPv6, with an `ipv6-addr` list for an address lease (`IA_NA`) and an
+- **Format.** odhcpd gives the leases of each interface on which it serves
+  DHCPv6. It keys them by the device, as in OpenWrt 25.12, or by the uci
+  interface with the device inside, since openwrt/odhcpd d81c530c, which
+  OpenWrt main took on 2026-12-05. The read takes both, and gives the device
+  as `interface`. An address that two interfaces on one device both give
+  reads once, since `ip` is the id. Each lease has an
+  `ipv6-addr` list for an address lease (`IA_NA`) and an
   `ipv6-prefix` list for a delegated prefix (`IA_PD`). The read keeps the
   leases with the flag `bound`, as LuCI and the lease file do, and gives one
   entry for each address or prefix. `prefix_length` is null for an address.
