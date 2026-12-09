@@ -257,20 +257,18 @@ _check_value = function(spec, val, field_path, errs) {
 	if (is_num && spec.maximum != null && val > spec.maximum)
 		push(errs, { field: field_path, code: "out_of_range",
 		             message: sprintf("must be <= %d", spec.maximum) });
-	let string_refused = false;
-	if (type(val) == "string" && spec.pattern != null) {
-		let re = regexp(spec.pattern);
-		if (re != null && !values.whole_match(val, re)) {
-			push(errs, { field: field_path, code: "invalid_format",
-			             message: spec["x-uapi-pattern-message"] ?? sprintf("must match %s", spec.pattern) });
-			string_refused = true;
-		}
-	}
-	// A daemon reads most fields as one line, and some end a line at \r too. Skipped when the
-	// pattern already refused the value, so that a field gets one refusal.
-	if (type(val) == "string" && !string_refused && spec["x-uapi-multiline"] !== true
+	// A daemon reads most fields as one line, and some end a line at \r too. A field gets one
+	// refusal, and a line break is the one to name: whole_match refuses a newline before the regex
+	// reads the value, so the rules of the pattern are not the cause.
+	if (type(val) == "string" && spec["x-uapi-multiline"] !== true
 	    && (index(val, "\n") >= 0 || index(val, "\r") >= 0))
 		push(errs, { field: field_path, code: "invalid_format", message: NEWLINE_REFUSAL });
+	else if (type(val) == "string" && spec.pattern != null) {
+		let re = regexp(spec.pattern);
+		if (re != null && !values.whole_match(val, re))
+			push(errs, { field: field_path, code: "invalid_format",
+			             message: spec["x-uapi-pattern-message"] ?? sprintf("must match %s", spec.pattern) });
+	}
 	if (type(val) == "array" && spec.items != null) {
 		for (let i = 0; i < length(val); i++)
 			_check_value(spec.items, val[i],

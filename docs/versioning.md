@@ -224,8 +224,10 @@ module declares them:
 - **`x-uapi-pattern-message`**: the message of the `422 invalid_format` that
   the `pattern` beside it gives, in place of `must match <pattern>`, for a regex
   that a client cannot read, such as the `name` of `dhcp/domains`. It goes in
-  the same object as its pattern, mostly under `x-uapi-write`. The spec keeps
-  the pattern.
+  the same object as its pattern, and `tests/unit/pattern_message_test.uc`
+  checks that the pattern takes exactly the values that keep the rules of the
+  message. A value with a newline gets the newline refusal instead. The spec
+  keeps the pattern.
 
 `x-uapi-write-string` marked a write form kept while a read answered an array,
 as `ip6prefix` from 3.2.0 until v4, which removed it together with the last

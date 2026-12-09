@@ -32,7 +32,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   match` and the regex of the field, of up to 153 characters, so a client could
   not tell that a final dot was the cause. It now answers, for example, `must
   not end with a dot`. The code and the field do not change, and the spec
-  keeps the pattern. (#508)
+  keeps the pattern. `GET /schema/<package>/<resource>` shows the message
+  beside the pattern, as `x-uapi-pattern-message`. (#508)
+- **A name with a newline is refused for its newline, and a stored name that
+  blocks a write says why in words.** A `name` of `dhcp/hosts` with a newline
+  answered the message of its pattern, `must not end with a dot`, which was
+  false. A value with a newline or a carriage return now answers `must not
+  contain a newline or carriage return` on each field with a pattern, as on a
+  field without one. A stored `name` of `dhcp/domains`, or `cname` or `target`
+  of `dhcp/cnames`, that holds a space, a tab or a list answered `must match`
+  and a regex on a write of another field. It now answers `must be one word,
+  with no space or tab`. The message of `cname` now says that a label of one
+  character can be an underscore, as the field takes it. (#509)
 
 ## [4.1.0] - 2026-12-01
 
