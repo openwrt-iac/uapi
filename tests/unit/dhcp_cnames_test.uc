@@ -102,15 +102,6 @@ t.describe('dhcp/cnames names', () => {
 			t.assert_true(index(e.message, "no final dot") >= 0, e.field);
 	});
 
-	t.it('names in the message of target the rule that a refused name breaks', () => {
-		for (let name, rule in { '-nas': 'starts with', 'nas-': 'ends with', 'foo.bar_': 'ends with', '10.0.0.1': 'also hold a letter' }) {
-			let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name });
-			t.assert_true(index(r.body.errors[0].message, rule) >= 0, name);
-		}
-		for (let name in [ 'nas_', '1-2' ])
-			t.assert_equal(h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: name }).status, 200, name);
-	});
-
 	t.it('refuses a target of digits and dots, as LuCI\'s hostname datatype does', () => {
 		let r = h.create(box(), ctx, { id: 'c', cname: 'www.lan', target: '10.0.0.1' });
 		t.assert_deep_equal(fields(r.body.errors), [ "target:invalid_format" ]);
@@ -158,9 +149,12 @@ t.describe('dhcp/cnames names', () => {
 		t.assert_equal(h.get_one(c, ctx, 'c').body.cname, 'a.lan b.lan');
 		let r = h.patch(c, ctx, 'c', { target: 'nas2.lan' });
 		t.assert_equal(r.status, 422);
-		t.assert_equal(r.body.errors[0].field, 'cname');
+		t.assert_deep_equal([ r.body.errors[0].field, r.body.errors[0].message ], [ 'cname', 'must be one word, with no space or tab' ]);
 		t.assert_equal(h.patch(c, ctx, 'c', { cname: 'a.lan', target: 'nas2.lan' }).status, 200);
 		t.assert_equal(c._state.uci.dhcp.c.cname, 'a.lan');
+		c._state.uci.dhcp.c.target = [ 'nas.lan', 'nas2.lan' ];
+		r = h.patch(c, ctx, 'c', { cname: 'b.lan' });
+		t.assert_deep_equal([ r.body.errors[0].field, r.body.errors[0].message ], [ 'target', 'must be one word, with no space or tab' ]);
 	});
 });
 

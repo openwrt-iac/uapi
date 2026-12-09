@@ -123,10 +123,22 @@ t.describe('a curated create, an id with a newline', () => {
 });
 
 t.describe('a schema pattern', () => {
-	t.it('refuses a value with a newline as not matching it', () => {
+	t.it('refuses a value with a newline, and says that the newline is the cause', () => {
 		let errs = handler.check_schema_types({ f: { type: "string", pattern: "^[a-z]+$" } }, { f: "abc\nxyz" });
 		t.assert_deep_equal(map(errs, (e) => [ e.field, e.code, e.message ]),
-		                    [ [ "f", "invalid_format", "must match ^[a-z]+$" ] ]);
+		                    [ [ "f", "invalid_format", "must not contain a newline or carriage return" ] ]);
+		errs = handler.check_schema_types({ f: { type: "string", pattern: "^[a-z]+$" } }, { f: "abc\r" });
+		t.assert_deep_equal(map(errs, (e) => e.message), [ "must not contain a newline or carriage return" ]);
+	});
+
+	t.it('answers the newline refusal in place of the message of the pattern', () => {
+		let hosts = handler.make(loadfile('src/resources/dhcp.hosts.uc')(), { tx: quiet });
+		for (let name in [ "nas\nlan", "nas\r" ]) {
+			let r = hosts.create(bus.stub({ uci: { dhcp: {} } }), ctx(),
+			                     { name, macs: [ "aa:00:00:00:00:09" ], ip: "192.168.1.92" });
+			t.assert_deep_equal(map(filter(r.body.errors, (e) => e.field == "name"), (e) => e.message),
+			                    [ "must not contain a newline or carriage return" ], name);
+		}
 	});
 });
 

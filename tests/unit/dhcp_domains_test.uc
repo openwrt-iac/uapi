@@ -119,14 +119,6 @@ t.describe('dhcp/domains name', () => {
 		}
 	});
 
-	t.it('names in its message the rule that a refused name breaks', () => {
-		for (let name, rule in { '-nas': 'starts with', 'nas-': 'ends with', 'a-b_': 'ends with', 'nas..lan': 'labels of 1 to 63' }) {
-			let r = h.create(box(), ctx, { id: 'd', name, ip: '10.0.0.1' });
-			t.assert_true(index(r.body.errors[0].message, rule) >= 0, name);
-		}
-		t.assert_equal(h.create(box(), ctx, { id: 'd', name: 'nas_', ip: '10.0.0.1' }).status, 200);
-	});
-
 	t.it('keeps a stored single word that LuCI would refuse, and takes a write of another field', () => {
 		let c = box({ d: { '.type': 'domain', '.anonymous': false, name: 'nas-', ip: '10.0.0.1' } });
 		t.assert_equal(h.patch(c, ctx, 'd', { ip: '10.0.0.2' }).status, 200);
@@ -138,7 +130,7 @@ t.describe('dhcp/domains name', () => {
 		t.assert_equal(h.get_one(c, ctx, 'd').body.name, 'nas nas.lan');
 		let r = h.patch(c, ctx, 'd', { ip: '10.0.0.2' });
 		t.assert_equal(r.status, 422);
-		t.assert_equal(r.body.errors[0].field, 'name');
+		t.assert_deep_equal([ r.body.errors[0].field, r.body.errors[0].message ], [ 'name', 'must be one word, with no space or tab' ]);
 		t.assert_equal(h.patch(c, ctx, 'd', { name: 'nas', ip: '10.0.0.2' }).status, 200);
 		t.assert_equal(c._state.uci.dhcp.d.name, 'nas');
 	});

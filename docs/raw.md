@@ -103,11 +103,11 @@ that says so. A `dhcp` write whose `dnsmasq --test` check did not finish within
 10 s answers `reloaded: true` and a `reload_note` that says so, and keeps its
 commit. So does a write whose reload was still running when uapi stopped waiting
 for it, 20 s after the first reload of the request started: the `reload_note`
-names that reload and the ones that follow it. So does a write during which
-procd restarted unbound, when unbound did not run again in the 2 s of the watch
-after the reload. A write after which procd still does not start dnsmasq, once
-uapi stopped and started it, keeps its commit and answers a `reload_note` that
-names what stays down, see `docs/operations.md`.
+names that reload and the ones that follow it. So does a write when procd
+restarted unbound, and unbound did not run again in the 2 s of the watch. A
+write after which procd still does not start dnsmasq, once uapi stopped and
+started it, keeps its commit and answers a `reload_note` that names what stays
+down, see `docs/operations.md`.
 Since 3.3.0 a `PUT` or `PATCH` skips each option that uci already holds as sent,
 a boolean as `1` or `0` and a number as its text, so a `PUT` of the read commits
 nothing and answers the same way. Such a write still answers `409 conflict` when

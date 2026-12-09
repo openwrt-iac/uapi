@@ -342,17 +342,20 @@ with a value just past it in every fixture case of the module, and
 checks that it takes a write, also a PUT of the read, and is not swept. A
 `pattern` is probed only with values that the regex refuses, because no value
 that a regex accepts can be derived from it, so the module's own tests must
-cover the values it takes. A refusal of a `pattern` reads `must match
-<pattern>`. When a client cannot read the regex, put the message beside the
-pattern as `"x-uapi-pattern-message"`, such as `"must not end with a dot"` on
-the `name` of `dhcp/hosts`, and have the module's tests check it. A
-nested property takes the marker in the same way, such as `match.device` on
-`firewall/nat`, and the test probes it under the path that `validate()`
-reports. An element under `items` takes it too, and the test probes it as the
-only element of its array, under the path that `validate()` gives it, such as
-`ip6class[0]`. A keyword below an element has no probe and fails the test. A
-rule that depends on another field, such as the pppd range of `mtu` on proto
-`ppp`, goes in `openapi_write_conditional`.
+cover the values it takes. A nested property takes `x-uapi-write` in the same
+way, such as `match.device` on `firewall/nat`, and `write_overlay_test.uc`
+probes it under the path that `validate()` reports. An element under `items`
+takes it too, and the test probes it as the only element of its array, under
+the path that `validate()` gives it, such as `ip6class[0]`. A keyword below an
+element has no probe and fails the test. A rule that depends on another field,
+such as the pppd range of `mtu` on proto `ppp`, goes in
+`openapi_write_conditional`.
+
+A refusal of a `pattern` reads `must match <pattern>`. When a client cannot read
+the regex, put the message beside the pattern as `"x-uapi-pattern-message"`,
+such as `"must not end with a dot"` on the `name` of `dhcp/hosts`. Write the
+rules that it states as a function in `tests/unit/pattern_message_test.uc`,
+which fails for a message without one and checks them against the pattern.
 
 When a write takes a form that a read never gives, the type of the property
 holds both, because the type gate judges a request by it, and the read type goes
