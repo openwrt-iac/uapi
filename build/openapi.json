@@ -38043,7 +38043,7 @@
 					},
 					"iaid": {
 						"type": "string",
-						"description": "Identity association id, in hex (v6 entries only)"
+						"description": "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, so `0` alone does not mark a registered address"
 					},
 					"interface": {
 						"type": "string",
@@ -38055,7 +38055,7 @@
 							"IA_NA",
 							"IA_PD"
 						],
-						"description": "An address (`IA_NA`) or a delegated prefix (`IA_PD`) (v6 entries only)"
+						"description": "An address (`IA_NA`), also for an address that a host registered with odhcpd, or a delegated prefix (`IA_PD`) (v6 entries only)"
 					},
 					"prefix_length": {
 						"type": [
@@ -38073,7 +38073,7 @@
 							"string",
 							"null"
 						],
-						"description": "Client hostname, null when the client sent none. A v6 entry gives the bytes that the client sent, as odhcpd holds them, which are not always a valid DNS name. A v4 entry gives the name that dnsmasq writes. A control byte (0x00 to 0x1f, 0x7f), the backslash and each byte that is not part of valid UTF-8 read as `\\x` and two lowercase hex digits, as LuCI shows them, so `\\x5c` is a backslash"
+						"description": "Client hostname, null when the client sent none. A v6 entry gives the bytes that the client sent, as odhcpd holds them, which are not always a valid DNS name. For an address that a host registered, it gives the name that odhcpd picks: the name of its static lease, the name that the host sent, the name of its DHCPv4 lease, or `dyn-` and the DUID in hex. A v4 entry gives the name that dnsmasq writes. A control byte (0x00 to 0x1f, 0x7f), the backslash and each byte that is not part of valid UTF-8 read as `\\x` and two lowercase hex digits, as LuCI shows them, so `\\x5c` is a backslash"
 					},
 					"duid": {
 						"type": [
@@ -38183,7 +38183,7 @@
 							"string",
 							"null"
 						],
-						"description": "DHCPv4 service on this interface. LuCI offers `disabled` and `server`, and its DHCP setup writes `server`. dnsmasq serves on every value but `disabled`, and takes an unset value as `disabled`. odhcpd has no DHCPv4 relay and serves on every value but `disabled` too, but only when `dhcp/odhcpd` sets `maindhcp`, and it takes null as `disabled`."
+						"description": "DHCPv4 service on this interface. LuCI offers `disabled` and `server`, and its DHCP setup writes `server`. dnsmasq serves on every value but `disabled`, and takes an unset value as `disabled`. odhcpd has no DHCPv4 relay. odhcpd of OpenWrt 25.12 serves on every value but `disabled` too, and odhcpd of OpenWrt main serves only on `server` since 2026-12-05 and logs an error for `relay` and `hybrid`. odhcpd serves only when `dhcp/odhcpd` sets `maindhcp`, and takes null as `disabled`."
 					},
 					"ra_flags": {
 						"type": [
@@ -38338,7 +38338,7 @@
 							"string",
 							"null"
 						],
-						"description": "DHCPv4 service on this interface. LuCI offers `disabled` and `server`, and its DHCP setup writes `server`. dnsmasq serves on every value but `disabled`, and takes an unset value as `disabled`. odhcpd has no DHCPv4 relay and serves on every value but `disabled` too, but only when `dhcp/odhcpd` sets `maindhcp`, and it takes null as `disabled`.",
+						"description": "DHCPv4 service on this interface. LuCI offers `disabled` and `server`, and its DHCP setup writes `server`. dnsmasq serves on every value but `disabled`, and takes an unset value as `disabled`. odhcpd has no DHCPv4 relay. odhcpd of OpenWrt 25.12 serves on every value but `disabled` too, and odhcpd of OpenWrt main serves only on `server` since 2026-12-05 and logs an error for `relay` and `hybrid`. odhcpd serves only when `dhcp/odhcpd` sets `maindhcp`, and takes null as `disabled`.",
 						"enum": [
 							"disabled",
 							"server",
@@ -38919,28 +38919,28 @@
 					"maindhcp": {
 						"type": "boolean",
 						"default": false,
-						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section, and for any other value or no option keeps the value that it has, which is false after a start, because a reload does not reset it. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd then keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
+						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section. For any other value or no option, odhcpd of OpenWrt main takes false at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the value that it has, which is false after a start. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd does not serve, or on OpenWrt 25.12 serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd of OpenWrt main then takes false at the reload, while odhcpd of OpenWrt 25.12 keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
 					},
 					"leasefile": {
 						"type": [
 							"string",
 							"null"
 						],
-						"description": "Path where odhcpd persists active leases"
+						"description": "Path where odhcpd persists active leases. odhcpd of OpenWrt main ignores it since 2026-12-05 and keeps one lease file for each interface in its option `leasedir`. The upgrade deletes this option from the section named `odhcpd`"
 					},
 					"leasetrigger": {
 						"type": [
 							"string",
 							"null"
 						],
-						"description": "Script invoked on lease add/update/del"
+						"description": "Script invoked on lease add/update/del. odhcpd of OpenWrt main ignores it since 2026-12-05, and a DNS server takes the records from the ubus event `dhcp.hosts.update`. The upgrade deletes this option from the section named `odhcpd`"
 					},
 					"loglevel": {
 						"type": [
 							"integer",
 							"null"
 						],
-						"description": "syslog priority (0=emerg .. 7=debug). odhcpd keeps the low 3 bits of another number"
+						"description": "syslog priority (0=emerg .. 7=debug). odhcpd keeps the low 3 bits of another number. With no option, odhcpd of OpenWrt main takes 4 at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the level that it has until it restarts"
 					},
 					"runtime": {
 						"type": "object",
@@ -38966,28 +38966,28 @@
 					"maindhcp": {
 						"type": "boolean",
 						"default": false,
-						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section, and for any other value or no option keeps the value that it has, which is false after a start, because a reload does not reset it. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd then keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
+						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section. For any other value or no option, odhcpd of OpenWrt main takes false at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the value that it has, which is false after a start. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd does not serve, or on OpenWrt 25.12 serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd of OpenWrt main then takes false at the reload, while odhcpd of OpenWrt 25.12 keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
 					},
 					"leasefile": {
 						"type": [
 							"string",
 							"null"
 						],
-						"description": "Path where odhcpd persists active leases"
+						"description": "Path where odhcpd persists active leases. odhcpd of OpenWrt main ignores it since 2026-12-05 and keeps one lease file for each interface in its option `leasedir`. The upgrade deletes this option from the section named `odhcpd`"
 					},
 					"leasetrigger": {
 						"type": [
 							"string",
 							"null"
 						],
-						"description": "Script invoked on lease add/update/del"
+						"description": "Script invoked on lease add/update/del. odhcpd of OpenWrt main ignores it since 2026-12-05, and a DNS server takes the records from the ubus event `dhcp.hosts.update`. The upgrade deletes this option from the section named `odhcpd`"
 					},
 					"loglevel": {
 						"type": [
 							"integer",
 							"null"
 						],
-						"description": "syslog priority (0=emerg .. 7=debug). odhcpd keeps the low 3 bits of another number"
+						"description": "syslog priority (0=emerg .. 7=debug). odhcpd keeps the low 3 bits of another number. With no option, odhcpd of OpenWrt main takes 4 at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the level that it has until it restarts"
 					}
 				}
 			},

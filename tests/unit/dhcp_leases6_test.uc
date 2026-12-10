@@ -118,6 +118,18 @@ t.describe('odhcpd_leases.read', () => {
 		t.assert_deep_equal(map(r, (e) => [ e.interface, e.ip ]), [ [ "br-lan", "fd99:6::aed" ] ]);
 	});
 
+	t.it('lists an address that a host registered and a lease that odhcpd takes back, as LuCI does', () => {
+		let r = with_reply({ interface: { lan: { device: "br-lan", leases: [
+			{ duid: "00030001aabbccddee03", hostname: "reg", flags: [ "bound", "self-generated" ],
+			  "ipv6-addr": [ { address: "fd99:6::f", "preferred-lifetime": 60, "valid-lifetime": 120 } ], valid: 120 },
+			{ duid: "00030001aabbccddee04", iaid: 5, hostname: "gone", "accept-reconf": true, assigned: 15,
+			  flags: [ "bound", "removing" ],
+			  "ipv6-addr": [ { address: "fd99:6::10", "preferred-lifetime": 60, "valid-lifetime": 120 } ], valid: 120 },
+		] } } }, (c) => odhcpd_leases.read(c));
+		t.assert_deep_equal(map(r, (e) => [ e.ip, e.iaid, e.ia_type ]),
+		                    [ [ "fd99:6::f", "0", "IA_NA" ], [ "fd99:6::10", "5", "IA_NA" ] ]);
+	});
+
 	t.it('reads no lease when odhcpd does not run', () => {
 		t.assert_deep_equal(with_reply({ _error: 'Not found' }, (c) => odhcpd_leases.read(c)), []);
 		t.assert_deep_equal(with_reply(null, (c) => odhcpd_leases.read(c)), []);
