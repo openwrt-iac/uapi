@@ -57,6 +57,14 @@ t.describe('unbound.srv resource', () => {
 		t.assert_equal(absent.ip_transparent, null);
 	});
 
+	// The case of ip_transparent in generator.sh of unbound-uci-ext v0.2.2 writes
+	// `ip-transparent: yes` for these four words only, and no line for another case or word.
+	t.it('reads ip_transparent as the generator of unbound-uci-ext does', () => {
+		let read = (v) => srv_resource.fromUci({ '.name': 'main', '.type': 'unbound_srv', ip_transparent: v }).ip_transparent;
+		for (let v in ['1', 'on', 'true', 'yes']) t.assert_true(read(v), v);
+		for (let v in ['0', 'off', 'false', 'no', 'enabled', 'Yes', 'ON', 'garbage']) t.assert_false(read(v), v);
+	});
+
 	t.it('fromUci promotes a scalar list option to a one-element array', () => {
 		let r = srv_resource.fromUci({
 			'.name': 'main', '.type': 'unbound_srv',

@@ -270,6 +270,7 @@ netifd's is the strict one:
 | raw compare, `[ "$x" != "1" ]` | `1` | everything else | there is no else | `strict_bool` |
 | numeric test, `[ "$x" -gt 0 ]` | a number above 0, whitespace around it included | `0`, a number below it, and any word, `true` included | there is no else | see below |
 | libvalidate `:bool:` via `uci_validate_section` | `1`, `on`, `true`, `yes`, `enabled` | `0`, `off`, `false`, `no`, `disabled` | the same words in another case reach the script **empty**, anything else drops the **section**, see below | `shell_bool`, see below |
+| unbound-uci-ext, the `case` of `ip_transparent` in `generator.sh` (v0.2.2) | `1`, `on`, `true`, `yes` | `0`, `off`, `false`, `no` | no `ip-transparent` line, so unbound keeps its `no` | `normalize_bool` with `false` |
 
 So `option auto 'no'` on an interface does not disable autostart: netifd drops
 the value and uses its own `true`.
