@@ -8,6 +8,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The descriptions of `dhcp/odhcpd`, `dhcp/servers` and the IPv6 leases say
+  what odhcpd of OpenWrt main does.** Since 2026-12-05, odhcpd of OpenWrt main
+  ignores `leasefile` and `leasetrigger`, and the upgrade deletes them from the
+  section named `odhcpd`. It takes `maindhcp` as false and `loglevel` as 4 at
+  each reload when the option is not set, and it serves DHCPv4 only for
+  `dhcpv4` `server`. The descriptions of these fields, `docs/resources.md` and
+  `docs/security.md` now say so. `docs/non-uci-state.md` and the descriptions of
+  `iaid`, `ia_type` and `hostname` say that `dhcp/leases?family=v6` holds the
+  addresses that hosts registered with odhcpd, as `IA_NA` with `iaid` `0` and a
+  name that odhcpd picks, and the leases that odhcpd takes back, as LuCI lists
+  them. The wire does not change. (#512)
 - **`dhcp/leases?family=v6` and the lease count of `dhcp/servers` read the
   leases of odhcpd on OpenWrt main again.** Since openwrt/odhcpd d81c530c,
   which OpenWrt main took on 2026-12-05, `ubus call dhcp ipv6leases` keys the

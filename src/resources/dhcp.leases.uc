@@ -53,12 +53,12 @@ return {
 	schema_properties: {
 		expires_at: { type: ["integer", "null"], description: "Unix epoch seconds when the lease expires, null for a lease that does not expire. dnsmasq writes 0 for such a v4 lease, and odhcpd gives 0xffffffff for such a v6 lease" },
 		mac: { type: "string", description: "Client MAC address (v4 entries only)" },
-		iaid: { type: "string", description: "Identity association id, in hex (v6 entries only)" },
+		iaid: { type: "string", description: "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, so `0` alone does not mark a registered address" },
 		interface: { type: "string", description: "Network device that odhcpd served the lease on, such as `br-lan`, not the uci interface (v6 entries only)" },
-		ia_type: { type: "string", enum: [ "IA_NA", "IA_PD" ], description: "An address (`IA_NA`) or a delegated prefix (`IA_PD`) (v6 entries only)" },
+		ia_type: { type: "string", enum: [ "IA_NA", "IA_PD" ], description: "An address (`IA_NA`), also for an address that a host registered with odhcpd, or a delegated prefix (`IA_PD`) (v6 entries only)" },
 		prefix_length: { type: ["integer", "null"], description: "Length of a delegated prefix; null for an address (v6 entries only)" },
 		ip: { type: "string", description: "Assigned IP address" },
-		hostname: { type: ["string", "null"], description: "Client hostname, null when the client sent none. A v6 entry gives the bytes that the client sent, as odhcpd holds them, which are not always a valid DNS name. A v4 entry gives the name that dnsmasq writes. A control byte (0x00 to 0x1f, 0x7f), the backslash and each byte that is not part of valid UTF-8 read as `\\x` and two lowercase hex digits, as LuCI shows them, so `\\x5c` is a backslash" },
+		hostname: { type: ["string", "null"], description: "Client hostname, null when the client sent none. A v6 entry gives the bytes that the client sent, as odhcpd holds them, which are not always a valid DNS name. For an address that a host registered, it gives the name that odhcpd picks: the name of its static lease, the name that the host sent, the name of its DHCPv4 lease, or `dyn-` and the DUID in hex. A v4 entry gives the name that dnsmasq writes. A control byte (0x00 to 0x1f, 0x7f), the backslash and each byte that is not part of valid UTF-8 read as `\\x` and two lowercase hex digits, as LuCI shows them, so `\\x5c` is a backslash" },
 		duid:     { type: ["string", "null"], description: "Client DUID. A v4 entry carries the client id that dnsmasq records, or null when the client sent none. A v6 entry always carries the DUID" },
 	},
 };

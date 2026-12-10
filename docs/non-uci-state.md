@@ -148,7 +148,14 @@ read-only collection, and a writable one puts it in its item view.
   `ipv6-addr` list for an address lease (`IA_NA`) and an
   `ipv6-prefix` list for a delegated prefix (`IA_PD`). The read keeps the
   leases with the flag `bound`, as LuCI and the lease file do, and gives one
-  entry for each address or prefix. `prefix_length` is null for an address.
+  entry for each address or prefix. As in LuCI, the list also holds the
+  addresses that hosts registered with odhcpd (RFC 9686, flag
+  `self-generated`), as `IA_NA` with `iaid` `0`, since such an entry has no
+  identity association, and with the name that odhcpd picks as `hostname`: the
+  name of its static lease, the name that the host sent, the name of its
+  DHCPv4 lease, or `dyn-` and the DUID in hex. A lease that odhcpd takes back
+  (flag `removing`) stays in the list until the client answers or odhcpd stops
+  sending it Reconfigure messages. `prefix_length` is null for an address.
   `iaid` is the hex of the number, as the lease file wrote it, and
   `expires_at` is the time of the read plus `valid`, or null for 4294967295.
   `hostname` is the name that the client sent, null for the empty one, with a
