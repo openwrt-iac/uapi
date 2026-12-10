@@ -6,6 +6,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-10
+
+This release reads the IPv6 leases of odhcpd on OpenWrt main again. Since
+2026-12-05, uapi gave no IPv6 lease there. A refused name of `dhcp/hosts`,
+`dhcp/domains` or `dhcp/cnames` now says why in words. The descriptions of the
+spec now say what a client sees and what odhcpd of OpenWrt main does. Upgrade
+every 4.1.0 install.
+
 ### Fixed
 
 - **The descriptions of `dhcp/odhcpd`, `dhcp/servers` and the IPv6 leases say
