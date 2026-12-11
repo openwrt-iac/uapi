@@ -78,14 +78,15 @@ investigate before pushing.
 7. **APK install smoke test.** Fresh OpenWrt main snapshot → align the uhttpd
    packages on the feed, as `docs/installation.md` asks → `apk add uapi` → the
    package depends on a netifd version, which keeps it off 25.12 → the package
-   installs the token store and the uci-defaults hook wires uhttpd → curl
-   works. It also upgrades from 3.2.0, whose package shipped `/etc/config/uapi`
-   too: with tokens, which the store keeps, with the store as shipped, and with
-   `--purge`, which keeps the tokens too. It upgrades from 4.1.1, whose hook
-   created the store, with a token that the store keeps. Each time it checks
-   that the package owns the store, with mode 0600, and that `sysupgrade -l`
-   lists it. It also checks that `apk del` keeps a store with a token and that
-   `apk del --purge` deletes it.
+   installs the token store and the uci-defaults hook wires uhttpd → the
+   `test.sh` and `test-version.sh` that the CI of openwrt/packages runs pass →
+   curl works. It also upgrades from 3.2.0, whose package shipped
+   `/etc/config/uapi` too: with tokens, which the store keeps, with the store as
+   shipped, and with `--purge`, which keeps the tokens too. It upgrades from
+   4.1.1, whose hook created the store, with a token that the store keeps. Each
+   time it checks that the package owns the store, with mode 0600, and that
+   `sysupgrade -l` lists it. It also checks that `apk del` keeps a store with a
+   token and that `apk del --purge` deletes it.
    CI runs it in the `package` job, on the APK that the job
    builds with the snapshot SDK of OpenWrt main: on a release tag, on
    `workflow_dispatch`, and on a pull request that changes what goes into the
@@ -342,7 +343,7 @@ that is a curation-completeness question, and layer 8 is what answers it.
 
 `make gate-selftest` breaks each gate on purpose and asserts it says so.
 Sixty-three probes across fifteen gates: the twelve `lint` sub-targets,
-`openapi-check`, `coverage` and `stage`, with each distinct rejection shape
+`openapi-check`, `coverage` and `source`, with each distinct rejection shape
 probed separately (twenty-four for `lint-openapi-shape`, eleven for
 `lint-defaults`, seven for `lint-doc-refs`, six for `lint-lock-audit`, three for
 `lint-conflict-markers`, two each for `lint-reserved` and `coverage`). It also
@@ -686,11 +687,9 @@ bodies failed.
 Generated at build time (`make openapi`) from the inline `schema_properties`
 blocks in each resource module. Shipped as `/usr/share/uapi/openapi.json` and
 surfaced at `/api/v4/openapi.json`. The uapi release APK and the test VM carry
-it without whitespace, and `make stage` fails unless that copy parses to the
-same JSON value as `build/openapi.json`, key order included (see
-`docs/packaging.md`). The uapi package of the OpenWrt packages feed copies
-`build/openapi.json` as it is, so it installs the indented file until its
-Makefile runs `tools/compact_json.py`. The spec is the contract document and the
+it without whitespace, and `make source` and the package build fail unless
+that copy parses to the same JSON value as `build/openapi.json`, key order
+included (see `docs/packaging.md`). The spec is the contract document and the
 input for openapi-codegen consumers (the Terraform provider in particular).
 
 `make openapi-check` regenerates the spec into a temp file and diffs against the

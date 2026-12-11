@@ -8,6 +8,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The APK of the project feed is the package of openwrt/packages.**
+  `build/openwrt/uapi/` holds what `admin/uapi/` holds there: the Makefile,
+  `files/`, `test.sh` and `test-version.sh`. The SDK builds the APK from a
+  source tarball of uapi, as openwrt/packages does, and only `PKG_HASH`
+  differs. The install no longer prints a bootstrap message:
+  `docs/installation.md` now has a section that creates the first token. The
+  install still says so when uhttpd does not run after its restart. The
+  install hook no longer reloads uhttpd, which the `postinst` restarts, so the
+  removal of the runtime state no longer deletes what a request of the new
+  version wrote. The `prerm` removes each `ucode_prefix` that points at
+  `main.uc`. `make stage` is gone, and `make source` writes the tarball of
+  HEAD. (#517)
 - **The package installs the token store `/etc/config/uapi` as a conffile, with
   mode 0600, as OpenWrt packages install their uci config.** The install hook
   no longer creates it from `/usr/share/uapi/config.template`, which the
@@ -15,8 +27,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   a token, each upgrade keeps it and leaves `/etc/config/uapi.apk-new` beside
   it, which uci ignores. `apk del --purge` now deletes the store and its
   tokens, and an upgrade keeps them, with or without `--purge`. The upgrade
-  from 3.3.0 to 4.1.x, whose hook created the store, keeps the store and its
-  tokens. A move back to a release before 4.2.0 with `--purge` deletes them:
+  from 3.3.0 to 4.1.1, whose hook created the store, keeps the store and its
+  tokens. A move back to a release before 4.1.2 with `--purge` deletes them:
   make it without `--purge`. A store that `uapi-token create` made up to 3.2.0
   keeps its mode 0644: run `chmod 600 /etc/config/uapi` on it. (#516)
 

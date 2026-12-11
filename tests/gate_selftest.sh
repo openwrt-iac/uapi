@@ -242,6 +242,8 @@ EOF
 
 # The compact copy and its check come from one script, so the probe breaks the copy in the way
 # that a dict comparison would let through: the keys come out sorted.
+mut_source_uncommitted() { printf '\n' >> src/raw.uc; }
+
 mut_compact_reorders() {
 	python3 - <<'EOF'
 import pathlib
@@ -749,7 +751,8 @@ probe lint-lock-audit    "a site covered by two audit rows"    "is covered by 2 
 probe lint-lock-audit    "a stale audit site count"            "the command finds"                 mut_lock_audit_stale_count
 probe lint-lock-audit    "an audit command that finds nothing" "found no site"                     mut_lock_audit_blind_command
 probe openapi-check      "a schema change not regenerated"     ""                                  mut_stale_spec
-probe stage              "a compact spec with its keys sorted" "parse to the same JSON value"       mut_compact_reorders
+probe source             "a compact spec with its keys sorted" "parse to the same JSON value"       mut_compact_reorders
+probe source             "an uncommitted change to the code"   "make source packs HEAD"            mut_source_uncommitted
 probe coverage           "a module import nothing reads"    "DEAD MODULE IMPORTS"               mut_dead_import
 probe coverage           "a lib export nothing uses"           "DEAD LIB EXPORTS"                  mut_dead_export
 
@@ -765,7 +768,7 @@ missing=""
 for g in $chain; do
 	case " $probed " in *" $g "*) : ;; *) missing="$missing $g" ;; esac
 done
-for g in openapi-check coverage stage; do
+for g in openapi-check coverage source; do
 	case " $probed " in *" $g "*) : ;; *) missing="$missing $g" ;; esac
 done
 if [ -n "$missing" ]; then
@@ -775,7 +778,7 @@ if [ -n "$missing" ]; then
 	echo "  nobody knows works: lint-emdash passed in CI for releases without reading a file."
 	failures=$((failures + 1))
 else
-	echo "  $(printf '%s' "$probed" | wc -w) gates probed, covering the Makefile lint chain plus openapi-check, coverage and stage"
+	echo "  $(printf '%s' "$probed" | wc -w) gates probed, covering the Makefile lint chain plus openapi-check, coverage and source"
 fi
 
 echo
