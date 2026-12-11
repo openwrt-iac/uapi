@@ -98,7 +98,7 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           if git diff --quiet HEAD^ HEAD -- src build/openapi.json build/openwrt build/openwrt-snapshot-usign.pub \
-              files cli/uapi-token Makefile VERSION tools tests/vm \
+              cli/uapi-token Makefile VERSION tools tests/vm \
               tests/integration/release_apk_smoke.sh .github/workflows/ci.yml; then
             echo changed=false >> "$GITHUB_OUTPUT"
           else
@@ -112,8 +112,8 @@ jobs:
         run: make openapi-check
       - name: OpenAPI document is valid 3.1
         run: make openapi-validate
-      - name: Package staging succeeds
-        run: make stage
+      - name: The source tarball of the package builds
+        run: make source
 
   integration:
     runs-on: ubuntu-latest
@@ -229,9 +229,9 @@ jobs:
 
       # Builds the package for real, because the point is to leave build_dir and staging_dir
       # populated with uapi's compiled dependency chain. Nothing is published from here.
-      - name: Stage package
+      - name: Write the source tarball
         if: steps.sdkcache.outputs.cache-hit != 'true'
-        run: make stage
+        run: make source
 
       - name: Warm the build tree
         if: steps.sdkcache.outputs.cache-hit != 'true'
@@ -240,6 +240,7 @@ jobs:
           ./scripts/feeds update -a || true
           ./scripts/feeds install -a || true
           ln -sfn ../../openwrt/uapi package/uapi
+          mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
           make package/uapi/compile
 
@@ -317,10 +318,12 @@ jobs:
             tools/openwrt-sdk.sh fetch x86/64 build/sdk
           fi
 
-      - name: Stage package (uses checked-in build/openapi.json)
+      - name: Write the source tarball
         if: env.BUILD == 'true'
-        run: make stage
+        run: make source
 
+      # A cached build_dir holds the sources of an older commit under the same version, and the
+      # SDK does not unpack the tarball again over them, hence the clean.
       - name: Build APK
         if: env.BUILD == 'true'
         run: |
@@ -328,7 +331,9 @@ jobs:
           ./scripts/feeds update -a || true
           ./scripts/feeds install -a || true
           ln -sfn ../../openwrt/uapi package/uapi
+          mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
+          make package/uapi/clean
           make package/uapi/compile V=s
 
       - name: Find built APK
@@ -347,13 +352,18 @@ jobs:
           name: uapi-apk
           path: ${{ steps.find_apk.outputs.apk }}
 
-      # SBOM (SPDX 2.3). Generated against the staged tree, with the built
-      # APK's sha256 stamped into the top-level package verification field.
+      # SBOM (SPDX 2.3). Generated against the tree that Package/uapi/install filled, with the
+      # built APK's sha256 stamped into the top-level package verification field. The SDK removes
+      # the rest of build_dir after the build, and keeps .pkgdir, also of the older versions that
+      # the cache holds.
       # Uploaded as a workflow artifact AND attached to the GitHub Release
       # alongside the APK so SBOM-aware consumers (cosign / syft) see it.
       - name: Generate SBOM
         if: env.BUILD == 'true'
-        run: make sbom APK="${{ steps.find_apk.outputs.apk }}"
+        run: |
+          v=$(sed -n 's/^PKG_VERSION:=//p' build/openwrt/uapi/Makefile)
+          ROOT=$(echo build/sdk/build_dir/target-*/uapi-$v/.pkgdir/uapi)
+          make sbom ROOT="$ROOT" APK="${{ steps.find_apk.outputs.apk }}"
 
       - name: Upload SBOM artifact
         if: env.BUILD == 'true'
@@ -376,8 +386,8 @@ jobs:
         if: env.BUILD == 'true'
         run: TIMEOUT=180 tests/vm/wait.sh
 
-      # 3.2.0 is the last release whose package shipped the token store before 4.2.0. From 3.3.0 to
-      # 4.1.x the hook created it instead, so no package owns it on 4.1.1.
+      # 3.2.0 is the last release whose package shipped the token store before 4.1.2. From 3.3.0 to
+      # 4.1.1 the hook created it instead, so no package owns it on 4.1.1.
       - name: Fetch the 3.2.0 and 4.1.1 APKs
         if: env.BUILD == 'true'
         id: old_apk
@@ -552,8 +562,8 @@ jobs:
             tools/openwrt-sdk.sh fetch ${{ matrix.target }} build/sdk-${{ matrix.arch }}
           fi
 
-      - name: Stage package
-        run: make stage
+      - name: Write the source tarball
+        run: make source
 
       - name: Build APK against ${{ matrix.arch }} SDK
         run: |
@@ -561,7 +571,9 @@ jobs:
           ./scripts/feeds update -a || true
           ./scripts/feeds install -a || true
           ln -sfn ../../openwrt/uapi package/uapi
+          mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
+          make package/uapi/clean
           make package/uapi/compile V=s
 
       - name: Find built APK

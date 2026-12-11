@@ -1,9 +1,10 @@
 # Building the uapi APK
 
-The version comes from a single source: the `VERSION` file at the repo root
-(semver, e.g. `1.0.0-rc1`). The OpenWrt Makefile translates that to apk-style
-`PKG_VERSION` (hyphens become underscores), and `make stage` ships a copy to
-`/usr/share/uapi/VERSION` so `main.uc` and `/healthz` report the same string.
+The `VERSION` file at the repo root holds the version (semver, e.g.
+`1.0.0-rc1`). `PKG_VERSION` in `build/openwrt/uapi/Makefile` repeats it, with
+underscores for hyphens as apk wants, and `tests/unit/package_test.uc` fails
+when the two differ. The package installs `VERSION` as
+`/usr/share/uapi/VERSION`, so `main.uc` and `/healthz` report the same string.
 
 This document walks through producing `uapi-<version>-r1.apk` for OpenWrt main
 using the snapshot SDK of OpenWrt main. Substitute the actual version from the
@@ -26,6 +27,14 @@ create` after install. Shipping a default would be a security hole.
 **Distribution.** The package ships on the project-owned OpenWrt feed at
 `openwrt-iac.github.io/feed/`. Submission to the official `packages` feed is
 open as openwrt/packages#30752, and is not a blocker.
+
+**One package for both feeds.** `build/openwrt/uapi/` holds what `admin/uapi/`
+of openwrt/packages holds: the Makefile, `files/`, `test.sh` and
+`test-version.sh`. Both build from a source tarball of uapi. Only `PKG_HASH`
+differs: `skip` here, because CI builds the tarball of the commit under test,
+and the sha256 of the tarball of the tag there. A change to the package lands
+here first, and goes to openwrt/packages with the next release
+(`docs/release-process.md`, The package in openwrt/packages).
 
 ## What gets installed
 
@@ -143,25 +152,25 @@ Give another target, such as `armsr/armv8`, if cross-compiling for something
 other than x86_64. uapi is pure ucode (`PKGARCH:=all`), so the resulting `.apk`
 is architecture-independent.
 
-### 2. Stage the package files
+### 2. Write the source tarball
 
 ```sh
 make openapi   # regenerate build/openapi.json
-make stage     # populate build/openwrt/uapi/files/
+make source    # write build/uapi-<version>.tar.gz
 ```
 
-`make stage` needs `python3`, which the OpenWrt SDK requires on the host too.
-`tools/compact_json.py` writes the spec into the APK without whitespace, and the
-stage fails unless that copy parses to the same JSON value as
-`build/openapi.json`, with the keys in the same order. `main.uc` reads the file
-whole into every request process that serves `GET /api/v4/openapi.json`, and
-uhttpd does not compress it. The compact copy is about 30% smaller.
-`build/openapi.json` stays indented in the repository, because reviews read its
-diffs. The uapi package of the OpenWrt packages feed builds from the release
-tarball and copies `build/openapi.json` as it is, so it installs the indented
-file until its Makefile runs `tools/compact_json.py`. Its Makefile installs the
-token store from its own `files/etc/config/uapi` with `INSTALL_CONF`, as this
-one does.
+`make source` writes a `git archive` of HEAD, so commit a change before you
+build it: it refuses an uncommitted change in `src/`, `cli/`, `tools/` or the
+spec. The SDK unpacks that tarball, as openwrt/packages unpacks the tarball
+of the tag. `Build/Compile` runs `tools/compact_json.py`, which writes the spec
+into the APK without whitespace, and fails unless that copy parses to the same
+JSON value as `build/openapi.json`, with the keys in the same order.
+`make source` runs the tool too, so a broken tool fails without the SDK. Both
+need `python3`, which the OpenWrt SDK requires on the host too. `main.uc` reads
+the file whole into every request process that serves
+`GET /api/v4/openapi.json`, and uhttpd does not compress it. The compact copy
+is about 30% smaller. `build/openapi.json` stays indented in the repository,
+because reviews read its diffs.
 
 ### 3. Build inside the SDK
 
@@ -170,13 +179,18 @@ cd build/sdk
 ./scripts/feeds update -a
 ./scripts/feeds install -a
 
-# Add our package as a local feed entry. The Makefile expects to find
-# ./files relative to itself, so symlink the package dir we just staged.
+# The Makefile installs the token store and the hook from ./files beside it,
+# so link the package directory, and give the SDK the tarball.
 ln -s ../../openwrt/uapi package/uapi
+cp ../uapi-*.tar.gz dl/
 
 make defconfig
+make package/uapi/clean
 make package/uapi/compile V=s
 ```
+
+`make package/uapi/clean` removes the sources of an earlier build of the same
+version, which the SDK does not unpack again.
 
 The output `.apk` lands under `bin/packages/<arch>/base/`, where `<arch>` is
 the architecture of the SDK, such as
@@ -198,36 +212,37 @@ The CLI prints the cleartext bearer to stdout exactly once. Save it.
 On OpenWrt 25.12, apk refuses the package before it runs a script (see The
 netifd floor), so nothing below runs there.
 
-The `postinst` script runs `/etc/uci-defaults/99-uapi` immediately on live
-installs (not chroots/INSTROOT builds) and then deletes the script. In an image,
-the script runs at first boot instead. That single run:
+On a live install, `default_postinst` of OpenWrt runs
+`/etc/uci-defaults/99-uapi` and deletes it, before the `postinst` of the
+package. In an image, the script runs at first boot instead. That single run:
 
 1. Strips any older mount (`/api/v3=`, `/api/v2=`, `/api/v1=`) from
    `uhttpd.main.ucode_prefix`, so an upgraded box does not serve the same
    `main.uc` under a prefix whose surface no longer exists.
 2. Adds `/api/v4=/usr/share/uapi/main.uc` unless it is already listed.
-3. If step 1 or 2 changed something, commits the uhttpd config and, if uhttpd is
-   enabled, reloads it.
+3. If step 1 or 2 changed something, commits the uhttpd config. It does not
+   reload uhttpd: a request of the new version would run before the stop, and
+   the removal of the runtime state would delete what it wrote.
 
 `postinst` then stops uhttpd, removes the runtime state of uapi, and starts
 uhttpd again. uhttpd-mod-ucode caches the compiled VM at parent startup, so a
 reload would keep serving the previous version's code.
 
-The removal covers `/var/run/uapi-idempotency`, `/var/run/uapi-metrics`,
+The removal covers each directory `/var/run/uapi-*` and `/tmp/uapi-*` that root
+owns: `/var/run/uapi-idempotency`, `/var/run/uapi-metrics`,
 `/var/run/uapi-ratelimit`, `/var/run/uapi-error-ring`,
 `/var/run/uapi-token-update` and `/var/run/uapi-interrupted-writes`, and the
-four that an older uapi kept in `/tmp` with mode 0755 and files 0644. It removes
-each only when it is itself a directory that root owns. They hold the 24 h
-replay window of the idempotency cache and state that a reboot clears too, so
-each starts empty in a directory that uapi creates 0700: the counters start
-again from zero, which Prometheus reads as a reset, every token has a full
+four that an older uapi kept in `/tmp` with mode 0755 and files 0644. They hold
+the 24 h replay window of the idempotency cache and state that a reboot clears
+too, so each starts empty in a directory that uapi creates 0700: the counters
+start again from zero, which Prometheus reads as a reset, every token has a full
 burst, `recent_errors` and `interrupted_writes` are empty, and the idempotency
-cache replays nothing from before. The removal comes after the stop, because
-the previous version keeps writing those directories until uhttpd stops it. It
-comes before the start, so that it deletes no state of a request of the new
-version, such as the reply that the idempotency cache keeps for a retry. A
-request of the previous version still in flight at the stop can write one
-again, and that one stays until a reboot.
+cache replays nothing from before. The removal comes after the stop, because the
+previous version keeps writing those directories until uhttpd stops it. It comes
+before the start, so that it deletes no state of a request of the new version,
+such as the reply that the idempotency cache keeps for a retry. A request of the
+previous version still in flight at the stop can write one again, and that one
+stays until a reboot.
 
 One second after the start, `postinst` asks procd whether every uhttpd
 instance runs. A uhttpd that cannot load a plugin exits within that second. When
@@ -238,36 +253,22 @@ an image whose feed was rebuilt after it. It reports and does not
 upgrade them itself. The install still ends with status 0, because the package
 files are in place.
 
-Both steps leave a disabled uhttpd stopped. On OpenWrt, `reload` and `start`
-both start a stopped service, and an operator can disable uhttpd on purpose, for
+The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
+a disabled service, and an operator can disable uhttpd on purpose, for
 example because another web server uses its ports. That operator starts uhttpd
 when they want the API.
 
 After that, `https://<router>/api/v4/healthz` is reachable if uhttpd is enabled.
 
-The post-install message, printed only when the token store holds no token yet
-(so upgrades and reinstalls stay quiet):
-
-```
-uapi installed. Bootstrap:
-  1. Create a token:    uapi-token create --name <label> --scope '*:rw'
-  2. Verify reachable:  uclient-fetch -qO - --no-check-certificate \
-                          --header="Authorization: Bearer <token>" \
-                          https://127.0.0.1/api/v4/system
-  3. OpenAPI spec at:   /usr/share/uapi/openapi.json (also GET /api/v4/openapi.json)
-
-Future upgrades from the project feed:
-  uclient-fetch -qO /etc/apk/keys/uapi-feed.pub.pem \
-    https://openwrt-iac.github.io/feed/uapi-feed.pub.pem
-  echo 'https://openwrt-iac.github.io/feed/packages/all/uapi/packages.adb' > /etc/apk/repositories.d/uapi.list
-  apk update && apk upgrade uapi
-```
+The package prints no bootstrap message. `docs/installation.md` gives the
+first token and the project feed.
 
 ## Removal
 
 `apk remove uapi` triggers the `prerm` hook, which:
 
-1. Removes the `ucode_prefix` entry from `uhttpd.main`.
+1. Removes each `ucode_prefix` entry of `uhttpd.main` that points at
+   `/usr/share/uapi/main.uc`.
 2. Commits uhttpd.
 3. Reloads uhttpd, if it is enabled.
 
@@ -296,14 +297,14 @@ does for every package whose config the operator changed. uci ignores it, and
 it holds only the comments of the shipped store, so an operator can delete it.
 `apk upgrade --purge` keeps the store too: apk-tools 3 deletes a changed
 conffile with `--purge` only when the file leaves the package. That happens at
-a removal, and at a move back to a release before 4.2.0, which does not ship
+a removal, and at a move back to a release before 4.1.2, which does not ship
 the store. Do such a move without `--purge`, else every token is lost.
 
-3.3.0 to 4.1.x shipped no store: their install hook created it, so no package
+3.3.0 to 4.1.1 shipped no store: their install hook created it, so no package
 owned it. At the upgrade from one of them, apk finds the store on disk, keeps it
 as it keeps a changed conffile, and the package owns it from then on. Up to
 3.2.0, `uapi-token create` made a missing store with mode 0644, and the hook of
-3.3.0 to 4.1.x set it to 0600. The package no longer sets that mode, so on a
+3.3.0 to 4.1.1 set it to 0600. The package no longer sets that mode, so on a
 store that comes straight from 3.2.0 or earlier, run
 `chmod 600 /etc/config/uapi`.
 
@@ -330,9 +331,11 @@ Tag-pushed releases produce more than just the APK:
 
 - **APK** at `bin/packages/<arch>/base/uapi-<version>-r<N>.apk` in the SDK.
   `PKGARCH:=all` means a single APK works on every OpenWrt arch.
-- **SPDX 2.3 SBOM** at `build/sbom.spdx.json` (via `make sbom APK=<apk>`).
-  Carries every shipped file's sha256, package dependencies, and the built APK's
-  verification hash.
+- **SPDX 2.3 SBOM** at `build/sbom.spdx.json` (via
+  `make sbom ROOT=<tree> APK=<apk>`, where `<tree>` is the directory that
+  `Package/uapi/install` filled in the SDK,
+  `build_dir/target-*/uapi-<version>/.pkgdir/uapi`). Carries every shipped
+  file's sha256, package dependencies, and the built APK's verification hash.
 - **Multi-arch verification**: CI's `verify-arch-build` matrix cross-compiles
   against `aarch64_generic`, `arm_cortex-a7`, and `mips_24kc` SDKs. It does NOT
   prove arch-neutrality: it compares no digests and has no x86_64 leg to compare

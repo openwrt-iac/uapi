@@ -61,21 +61,22 @@ verifies compile) can run
 `tests/integration/release_apk_smoke.sh <path-to-apk> [<path-to-3.2.0-apk>
 [<path-to-4.1.1-apk>]]` against their own arch's QEMU VM or live router. With
 the second argument it also upgrades from 3.2.0, the last release whose package
-shipped `/etc/config/uapi` before 4.2.0. With the third it also upgrades from
+shipped `/etc/config/uapi` before 4.1.2. With the third it also upgrades from
 4.1.1, whose package does not own the store, and moves back to it.
 
 ## Versioning
 
 `VERSION` at the repo root drives every other version string:
 
-- `build/openwrt/uapi/Makefile` reads it via `$(shell sed 's/-/_/g'
-  files/VERSION)`.
+- `PKG_VERSION` in `build/openwrt/uapi/Makefile` repeats it, with
+  underscores for hyphens. `tests/unit/package_test.uc` fails when they differ.
 - `build/gen_openapi.uc` reads it and stamps `info.version`.
 - `src/main.uc` reads it at parent VM startup; `/healthz` returns it.
 - CI verifies the tag's signature, not its name: nothing compares the pushed
   tag against the file, so that stays a manual checklist item below.
 
-Bump `VERSION`, regenerate `build/openapi.json` via `make openapi`, commit.
+Bump `VERSION` and `PKG_VERSION`, regenerate `build/openapi.json` via
+`make openapi`, commit.
 
 ## Candidate sweep before a version number is fixed
 
@@ -175,6 +176,16 @@ release PR. PRs on `next` wait for the tag. Before the tag:
    `main`. The rebase merge gave the commits new hashes, and git skips them
    because their patches are already on `main`. Do not reset `next` to
    `main`: a reset drops a PR that merged into `next` after the cut.
+
+### The package in openwrt/packages
+
+`admin/uapi/` of openwrt/packages is a copy of `build/openwrt/uapi/` at the
+tag, with one change: `PKG_HASH` holds the sha256 of the tarball of the tag,
+`https://codeload.github.com/openwrt-iac/uapi/tar.gz/v<version>`, in place of
+`skip`. After a tag, update the PR or the branch of openwrt/packages with that
+copy, and check that `diff -r` of the two directories shows only that line. A
+change to the package that a review of openwrt/packages asks for lands here
+first, so both feeds keep the same package.
 
 ### The maintenance line of a minor that OpenWrt ships
 
@@ -284,8 +295,8 @@ on its branch the same way.
 1. **Cut a release branch**, `release/v<version>`: from `main` for a patch,
    and from `next` for a minor or a major (see Release lines and calendar).
    For a major, do the downstream review above first.
-2. **Update `VERSION`** to the target value. **Regenerate** the OpenAPI:
-   `make openapi`. Commit.
+2. **Update `VERSION`** and `PKG_VERSION` in `build/openwrt/uapi/Makefile` to
+   the target value. **Regenerate** the OpenAPI: `make openapi`. Commit.
 3. **Close the changelog section.** Run `scripts/changelog-missing.sh
    <previous-tag> <line>`, where `<line>` is the branch that the release is
    tagged on (`main` for 4.x, the maintenance line for one of its patches,
@@ -336,8 +347,8 @@ on its branch the same way.
    - on a miss of the SDK cache, SDK download, with the signature of the
      `sha256sums` checked against `build/openwrt-snapshot-usign.pub` and the
      tarball checked against the sums
-   - `make stage` (populate `build/openwrt/uapi/files`)
-   - `make package/uapi/compile` in the SDK
+   - `make source` (the tarball of the tag)
+   - `make package/uapi/compile` in the SDK, from that tarball
    - APK and SBOM upload as workflow artifacts
    - VM smoke test (`tests/integration/release_apk_smoke.sh`) on the snapshot
      image of OpenWrt main, including the upgrades from the 3.2.0 and 4.1.1
@@ -369,17 +380,24 @@ the checksums of every snapshot SDK: CI checks that OpenWrt built the SDK,
 not which build it was.
 
 What a verifier can rebuild is the content of the package. The SBOM of a
-release lists the sha256 of each file that the APK installs:
+release lists the sha256 of each file that the APK installs. From 4.1.2, the
+first release built from the source tarball:
 
 ```
 git checkout v<version>
-make stage                                # populate files/
-make sbom                                 # build/sbom.spdx.json, without the APK hash
+make source                               # build/uapi-<version>.tar.gz
+# build it in the SDK, as docs/packaging.md says
+make sbom ROOT=<tree>                     # build/sbom.spdx.json, without the APK hash
 ```
+
+`<tree>` is the directory that `Package/uapi/install` filled in the SDK,
+`build_dir/target-*/uapi-<version>/.pkgdir/uapi`. The files come from the
+tarball and `tools/compact_json.py`, so any SDK gives the same files.
 
 The `files` of that SBOM must match the `files` of the SBOM attached to
 the release. Only the creation time and the hash and size of the APK
-differ: for 3.5.0, all 80 files match.
+differ. For a release before 4.1.2, use the recipe in `docs/release-process.md`
+of its tag: with it, all 80 files of 3.5.0 match.
 
 ## SBOM
 
@@ -388,7 +406,8 @@ workflow generates the SBOM and attaches it to the GitHub Release
 alongside the APK:
 
 ```
-make sbom APK=$(find build/sdk/bin -name 'uapi-*.apk' | head -1)
+make sbom ROOT=$(echo build/sdk/build_dir/target-*/uapi-<version>/.pkgdir/uapi) \
+  APK=$(find build/sdk/bin -name 'uapi-*.apk' | head -1)
 gh release upload v2.0.0 build/sbom.spdx.json --clobber
 ```
 
@@ -471,7 +490,7 @@ Before tagging:
 - [ ] For a major: the maintainers of the Terraform provider and uapi-mcp
   reviewed the migration guide and the spec of `next`, and what they reported
   is fixed.
-- [ ] `VERSION` matches the target tag.
+- [ ] `VERSION` and `PKG_VERSION` match the target tag.
 - [ ] `build/openapi.json`'s `info.version` matches (`make openapi-check`).
 - [ ] `scripts/changelog-missing.sh <previous-tag> <line>` prints nothing
   (`main` for 4.x, the maintenance line for one of its patches, `v3` for

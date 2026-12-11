@@ -55,19 +55,19 @@ overlay), then:
 apk add /path/to/uapi-<version>-r1.apk
 ```
 
-The post-install hook will:
+The install then:
 
-1. Run `/etc/uci-defaults/99-uapi`, which adds `list ucode_prefix
-   '/api/v4=/usr/share/uapi/main.uc'` to `uhttpd.main`, then stop uhttpd, clear
-   the runtime state of uapi, and start uhttpd so that it loads the new code.
-   The hook's reload, the stop and the start run only when uhttpd is enabled,
-   because on OpenWrt a reload starts a stopped uhttpd, and an operator
-   disables it when another web server owns the ports. The token store
-   `/etc/config/uapi` is not the hook's: the package installs it with mode
-   0600.
-2. Delete itself.
-3. Print the bootstrap message (first install only; suppressed on upgrade or
-   reinstall).
+1. Runs `/etc/uci-defaults/99-uapi`, which adds `list ucode_prefix
+   '/api/v4=/usr/share/uapi/main.uc'` to `uhttpd.main`, and deletes it.
+2. Stops uhttpd, clears the runtime state of uapi, and starts uhttpd, so that
+   it loads the new code. When uhttpd does not run after the start, it prints
+   the commands of Align the uhttpd packages first.
+
+The stop and the start run only when uhttpd is enabled, because on OpenWrt a
+start also starts a disabled uhttpd, and an operator disables it when another
+web server owns the ports. The token store
+`/etc/config/uapi` is not the hook's: the package installs it with mode 0600.
+The install prints no bootstrap message. See Create the first token below.
 
 Verify:
 
@@ -112,7 +112,7 @@ apk upgrade uapi
 The package installs the token store `/etc/config/uapi` as a conffile. Once the
 store holds a token, each upgrade keeps it and leaves the shipped copy beside it
 as `/etc/config/uapi.apk-new`, which uci ignores and which you can delete.
-Do not pass `--purge` when you go back to a release before 4.2.0. The store
+Do not pass `--purge` when you go back to a release before 4.1.2. The store
 leaves the package, and apk deletes it with every token.
 
 `apk add uapi` does **not** upgrade a package that is already installed. On
@@ -161,6 +161,25 @@ from there is the supported way back, subject to the pinning note above.
 `CHANGELOG.md` and the GitHub Releases page are the sources of truth for what
 the current line is; this page deliberately does not name it, because a version
 written here goes stale the moment the next one ships.
+
+## Create the first token
+
+The package ships no token. Create the first one on the router:
+
+```sh
+uapi-token create --name <label> --scope '*:rw'
+```
+
+The command prints the bearer once. Keep it, then check that it works:
+
+```sh
+uclient-fetch -qO - --no-check-certificate \
+    --header="Authorization: Bearer <token>" https://127.0.0.1/api/v4/system
+```
+
+`docs/tokens.md` gives the scopes and the other commands. The OpenAPI spec is
+at `/usr/share/uapi/openapi.json`, and the API serves it at
+`GET /api/v4/openapi.json`.
 
 ## TLS
 

@@ -52,6 +52,16 @@ assert_store_kept "after a fresh install"
 assert_no_token "after a fresh install"
 $SSH 'uapi-token list' || fail "uapi-token list failed on a store without tokens"
 
+echo "--- the test scripts of the openwrt/packages CI pass ---"
+# The version of the APK under test, not of the checkout. apk spells a prerelease 4.2.0_rc1 and
+# VERSION spells it 4.2.0-rc1. openwrt/packages carries no prerelease.
+version=$($SSH 'apk list -I uapi' | cut -d' ' -f1 | sed -n 's/^uapi-\(.*\)-r[0-9]*$/\1/p' | tr _ -)
+[ -n "$version" ] || fail "apk list -I uapi gave no version"
+for f in test.sh test-version.sh; do
+	push_file "build/openwrt/uapi/$f" "/tmp/$f"
+	$SSH "PKG_NAME=uapi PKG_VERSION=$version sh /tmp/$f" || fail "$f of the package failed"
+done
+
 echo "--- /api/v4/healthz reachable ---"
 healthz=$(curl -sS -w "\n%{http_code}" "$URL/healthz")
 echo "$healthz"

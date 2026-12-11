@@ -1,4 +1,4 @@
-.PHONY: lint-response-nullability test test-unit test-integration test-property coverage bench soak lint lint-emdash lint-md-lines lint-conflict-markers tracked-files lint-syntax lint-reserved lint-refs lint-openapi-shape lint-defaults openapi openapi-check openapi-validate stage sbom vm-setup vm-start vm-stop vm-wait clean help lint-doc-refs lint-lock-audit gate-selftest
+.PHONY: lint-response-nullability test test-unit test-integration test-property coverage bench soak lint lint-emdash lint-md-lines lint-conflict-markers tracked-files lint-syntax lint-reserved lint-refs lint-openapi-shape lint-defaults openapi openapi-check openapi-validate source sbom vm-setup vm-start vm-stop vm-wait clean help lint-doc-refs lint-lock-audit gate-selftest
 
 UCODE ?= ucode
 UNIT_PATHS = -L tests -L src/lib
@@ -27,8 +27,8 @@ help:
 	@echo "  lint-openapi-shape structural checks a conformance validator does not make"
 	@echo "  openapi            regenerate build/openapi.json from resource modules"
 	@echo "  openapi-validate   conformance-check the spec (needs python3 + openapi-spec-validator)"
-	@echo "  stage              populate build/openwrt/uapi/files/ for SDK package build"
-	@echo "  sbom               emit SPDX 2.3 SBOM (build/sbom.spdx.json); APK=<path> attaches built APK sha256"
+	@echo "  source             write build/uapi-<version>.tar.gz from HEAD for the SDK build"
+	@echo "  sbom               emit SPDX 2.3 SBOM (build/sbom.spdx.json) of ROOT=<package tree>; APK=<path> attaches its sha256"
 	@echo "  vm-setup/start/wait/stop   manage the OpenWrt QEMU VM (the daily snapshot of OpenWrt main)"
 
 test: lint test-unit
@@ -85,31 +85,22 @@ openapi-validate:
 		print("OK: build/openapi.json is a valid OpenAPI 3.1 document")'
 	@python3 tests/merge_patch_bodies.py
 
-stage:
-	@rm -rf build/openwrt/uapi/files
-	@mkdir -p build/openwrt/uapi/files/usr/share/uapi/lib
-	@mkdir -p build/openwrt/uapi/files/usr/share/uapi/resources
-	@mkdir -p build/openwrt/uapi/files/usr/bin
-	@mkdir -p build/openwrt/uapi/files/etc/config
-	@mkdir -p build/openwrt/uapi/files/etc/uci-defaults
-	@cp src/main.uc src/raw.uc      build/openwrt/uapi/files/usr/share/uapi/
-	@cp src/lib/*.uc                build/openwrt/uapi/files/usr/share/uapi/lib/
-	@cp src/resources/*.uc          build/openwrt/uapi/files/usr/share/uapi/resources/
-	@python3 tools/compact_json.py build/openapi.json build/openwrt/uapi/files/usr/share/uapi/openapi.json
-	@cp VERSION                     build/openwrt/uapi/files/usr/share/uapi/VERSION
-	@cp VERSION                     build/openwrt/uapi/files/VERSION
-	@cp cli/uapi-token              build/openwrt/uapi/files/usr/bin/uapi-token
-	@cp files/etc/config/uapi        build/openwrt/uapi/files/etc/config/uapi
-	@cp files/etc/uci-defaults/99-uapi build/openwrt/uapi/files/etc/uci-defaults/99-uapi
-	@chmod +x build/openwrt/uapi/files/usr/bin/uapi-token \
-	          build/openwrt/uapi/files/etc/uci-defaults/99-uapi
-	@echo "staged to build/openwrt/uapi/files/"
+# The SDK builds the package from the tarball of HEAD, as openwrt/packages builds it from the
+# tarball of the tag, and its Build/Compile runs tools/compact_json.py. The run here fails a
+# broken tool without the SDK.
+source:
+	@t=$$(mktemp) && python3 tools/compact_json.py build/openapi.json $$t; rc=$$?; rm -f $$t; exit $$rc
+	@git diff --quiet HEAD -- src cli tools VERSION LICENSE build/openapi.json && \
+		test -z "$$(git ls-files --others --exclude-standard -- src cli tools)" || \
+		{ echo "make source packs HEAD: commit the changes in src, cli, tools or the spec first" >&2; exit 1; }
+	@v=$$(sed -n 's/^PKG_VERSION:=//p' build/openwrt/uapi/Makefile) && \
+		git archive --prefix=uapi-$$v/ -o build/uapi-$$v.tar.gz HEAD && \
+		echo "wrote build/uapi-$$v.tar.gz from HEAD"
 
-# Emit an SPDX 2.3 SBOM for the staged package.
-# APK=<path> attaches the built artifact's sha256 + size to the package
-# verification fields; omit if you're just SBOM'ing the staged tree.
-sbom: stage
-	@tools/gen_sbom.sh build/openwrt/uapi/files $(if $(APK),--apk $(APK)) > build/sbom.spdx.json
+# ROOT=<dir> is the tree that Package/uapi/install filled in the SDK, $(PKG_BUILD_DIR)/.pkgdir/uapi.
+# APK=<path> attaches the sha256 and size of the built APK.
+sbom:
+	@tools/gen_sbom.sh "$(ROOT)" $(if $(APK),--apk $(APK)) > build/sbom.spdx.json
 	@echo "wrote build/sbom.spdx.json ($$(wc -c < build/sbom.spdx.json) bytes)"
 
 vm-setup:
@@ -248,7 +239,7 @@ lint-defaults:
 lint-wire-names:
 	@$(UCODE) tests/lint_wire_names.uc
 
-# build/openapi.json is tracked and is an input to `make lint` and `make stage`, so
+# build/openapi.json is tracked and is an input to `make lint` and the package, so
 # it is deliberately not removed here; `make openapi` regenerates it in place.
 clean:
-	@rm -rf build/sdk build/sdk-* build/sbom.spdx.json build/openwrt/uapi/files
+	@rm -rf build/sdk build/sdk-* build/sbom.spdx.json build/uapi-*.tar.gz

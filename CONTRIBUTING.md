@@ -12,12 +12,12 @@ You need a Linux host with:
   `libucode`. OpenWrt ships it natively.
 - `make`
 - `git`
-- `python3`, for `make stage`, `make gate-selftest`, `make openapi-validate`
+- `python3`, for `make source`, `make gate-selftest`, `make openapi-validate`
   (which also needs `pip install openapi-spec-validator`) and the integration
   tests (which also need `jsonschema`).
 - For integration tests: `qemu-system-x86_64`, `openssh-client`, `curl` and
   `jq`, plus ~2 GB free disk for the OpenWrt VM image.
-- For building the APK locally: the OpenWrt SDK, about 400 MB. `make stage`
+- For building the APK locally: the OpenWrt SDK, about 400 MB. `make source`
   does not download it. See [Get the matching OpenWrt
   SDK](docs/packaging.md#1-get-the-matching-openwrt-sdk).
 
@@ -29,7 +29,7 @@ a ucode script, not a JS one.
 ```sh
 make test coverage       # lint, the unit suite, then the coverage gate
 make openapi             # regenerate build/openapi.json from src/resources/*.uc
-make stage               # stage files into build/openwrt/uapi/files/ for APK packaging
+make source              # write build/uapi-<version>.tar.gz from HEAD for the SDK build
 make help                # full target list
 ```
 
@@ -103,7 +103,7 @@ src/
 build/
   gen_openapi.uc         # OpenAPI generator (reads src/resources/*.uc + ENDPOINTS table)
   openapi.json           # generated; committed; CI gates against drift
-  openwrt/uapi/          # OpenWrt package skeleton; staged from src/ by `make stage`
+  openwrt/uapi/          # the OpenWrt package, copied to admin/uapi/ of openwrt/packages
   openwrt-snapshot-usign.pub  # key that signs the checksums of the OpenWrt snapshot SDKs
 cli/
   uapi-token             # CLI for token mint / list / revoke
