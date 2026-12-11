@@ -7,11 +7,11 @@ uapi 4.x needs a netifd that carries `e97e36f`, and the package says so with
 the dependency `netifd>=2026.07.17` (the date of that commit). OpenWrt 25.12
 ships `netifd-2026.02.26~cbb83a18-r2`, so apk does not install 4.x there:
 
-- `apk add` of a 4.x APK, and `apk add uapi` from the feed, print
+- `apk add` of a 4.x APK, and `apk add uapi` from the project feed, print
   `ERROR: unable to select packages: netifd-2026.02.26~cbb83a18-r2: breaks:
-  uapi-<version>-r1[netifd>=2026.07.17]` and change nothing. The feed also
-  serves 3.5.0, but apk-tools 3.0.5, the apk of 25.12, does not fall back to an
-  older version on its own.
+  uapi-<version>-r1[netifd>=2026.07.17]` and change nothing. The project feed
+  also serves 3.5.0, but apk-tools 3.0.5, the apk of 25.12, does not fall back
+  to an older version on its own.
 - On 25.12, install with `apk add 'uapi<4'`. The constraint picks 3.5.0 from
   the feed and stays in `/etc/apk/world`, so `apk upgrade` keeps 3.x.
 - A 25.12 router that runs 3.x from the feed, with plain `uapi` in
@@ -45,6 +45,26 @@ apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
 `apk upgrade` skips a name that is not installed, so the line fits any router.
 When uhttpd does not run after the install, the post-install hook says so and
 prints these commands.
+
+## Install from the OpenWrt feed
+
+On OpenWrt main (snapshots), the packages feed of OpenWrt builds uapi from
+`admin/uapi/` of openwrt/packages, a copy of `build/openwrt/uapi/` of this
+repository at a release tag. The image already trusts that feed:
+
+```sh
+apk update
+apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
+apk add uapi
+```
+
+The install then does what Install from a local .apk below says, and
+`apk upgrade uapi` takes the next version that the feed carries. OpenWrt 25.12
+does not carry uapi in its feed: use the project feed there.
+
+openwrt/packages takes each release through a pull request, so its feed gets a
+release later than the project feed. A router with both feeds installs the
+highest version that either one serves.
 
 ## Install from a local .apk
 
@@ -80,7 +100,8 @@ curl -k https://localhost/api/v4/healthz
 
 ## Install from the project feed
 
-The project hosts an apk feed at <https://openwrt-iac.github.io/feed/>. Packages
+The project hosts an apk feed at <https://openwrt-iac.github.io/feed/>. It
+serves OpenWrt 25.12, and each release as soon as it is tagged. Packages
 are RSA-4096 signed; the public key is served from the feed root at
 <https://openwrt-iac.github.io/feed/uapi-feed.pub.pem> and the key source of
 truth lives at `openwrt-iac/openwrt-iac.github.io:keys/uapi-feed.pub.pem`. The

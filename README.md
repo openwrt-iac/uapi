@@ -64,7 +64,17 @@ from it. A router on OpenWrt 25.12 stays on uapi 3.5.0.
 
 ## Install
 
-Signed APK feed (recommended):
+On OpenWrt main (snapshots), uapi is in the packages feed of OpenWrt:
+
+```sh
+apk update
+# uhttpd and its plugins must come from one build, and the feed is newer than the image
+apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
+apk add uapi
+```
+
+The signed feed of the project serves OpenWrt 25.12, and each release as soon
+as it is tagged, before openwrt/packages takes it:
 
 ```sh
 # uclient-fetch ships with OpenWrt; curl does not, so it is used here
@@ -78,10 +88,12 @@ apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
 apk add uapi
 ```
 
-On OpenWrt 25.12, run `apk add 'uapi<4'` in place of `apk add uapi`. It
-installs 3.5.0 from the feed, because 4.x needs a netifd that 25.12 does not
-ship and apk does not fall back to 3.5.0 on its own. A 25.12 router that already
-runs 3.x from the feed needs the same command once, or `apk upgrade` fails.
+With both feeds, apk installs the highest version that either one serves.
+
+On OpenWrt 25.12, run `apk add 'uapi<4'` in place of `apk add uapi`. It installs
+3.5.0 from the project feed, because 4.x needs a netifd that 25.12 does not ship
+and apk does not fall back to 3.5.0 on its own. A 25.12 router that already runs
+3.x from the feed needs the same command once, or `apk upgrade` fails.
 
 Or a local APK file:
 
