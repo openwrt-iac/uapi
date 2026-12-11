@@ -77,6 +77,48 @@ t.describe('99-uapi, the token store', () => {
 	});
 });
 
+// The postinst runs as a copy whose paths lie in a temp dir, as the hook does. Its uhttpd init
+// script logs each call with what the purge leaves of the idempotency cache at that moment.
+function run_postinst(enabled) {
+	let mk = fs.popen("mktemp -d /tmp/postinst-uapi.XXXXXX");
+	let dir = trim(mk.read("all") ?? "");
+	mk.close();
+	let id = fs.popen("id -u");
+	let uid = trim(id.read("all") ?? "");
+	id.close();
+	system([ "mkdir", "-p", dir + "/etc/init.d", dir + "/var/run/uapi-idempotency" ]);
+	fs.writefile(dir + "/etc/init.d/uhttpd", sprintf(
+		"#!/bin/sh\n[ \"$1\" = enabled ] && exit %d\n[ -d %s/var/run/uapi-idempotency ] && s=kept || s=purged\necho \"$1 $s\" >> %s/log\n",
+		enabled ? 0 : 1, dir, dir));
+	fs.chmod(dir + "/etc/init.d/uhttpd", 0o755);
+	let script = replace(block("Package/uapi/postinst"), "$$", () => "$");
+	for (let path in [ "/etc/", "/var/run/", "/tmp/uapi-" ])
+		script = replace(script, path, () => dir + path);
+	script = replace(replace(script, "-user 0", () => "-user " + uid), "sleep 1", () => ":");
+	fs.writefile(dir + "/postinst", script);
+	let code = system(sprintf("sh %s/postinst >/dev/null 2>&1", dir));
+	let log = fs.readfile(dir + "/log");
+	let purged = fs.stat(dir + "/var/run/uapi-idempotency") == null;
+	system([ "rm", "-rf", dir ]);
+	return { code, log, purged };
+}
+
+t.describe('the postinst', () => {
+	t.it('stops uhttpd before it purges the runtime state, and starts it after', () => {
+		let r = run_postinst(true);
+		t.assert_equal(r.code, 0);
+		t.assert_equal(r.log, "stop kept\nstart purged\n");
+		t.assert_true(r.purged);
+	});
+
+	t.it('purges the runtime state and leaves a disabled uhttpd stopped', () => {
+		let r = run_postinst(false);
+		t.assert_equal(r.code, 0);
+		t.assert_equal(r.log, null);
+		t.assert_true(r.purged);
+	});
+});
+
 t.describe('the package Makefile', () => {
 	t.it('installs nothing under /etc/config, where apk would leave an .apk-new at each upgrade', () => {
 		let install = block("Package/uapi/install");

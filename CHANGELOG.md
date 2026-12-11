@@ -6,6 +6,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **An install or an upgrade clears the runtime state of uapi while uhttpd is
+  stopped.** The `postinst` restarted uhttpd and then removed the directories
+  under `/var/run/uapi-*`, such as the idempotency cache and the rate-limit
+  buckets. A request that came between the restart and the removal lost its
+  state, and a retry with the same `Idempotency-Key` ran its write again. The
+  `postinst` now stops uhttpd, removes the directories, and then starts
+  uhttpd. A disabled uhttpd stays stopped, as before. (#515)
+
 ## [4.1.1] - 2026-12-10
 
 This release reads the IPv6 leases of odhcpd on OpenWrt main again. Since

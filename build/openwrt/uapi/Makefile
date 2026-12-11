@@ -75,11 +75,24 @@ define Package/uapi/postinst
 # uhttpd-mod-ucode compiles main.uc at parent startup and caches the VM. A
 # plain "reload" does not re-read the script, so upgrades that overwrite
 # /usr/share/uapi/*.uc would otherwise keep serving the previous version's
-# code until something else restarted uhttpd. Force a restart so new code is
+# code until something else restarted uhttpd. Stop and start it so new code is
 # in effect immediately after `apk add` / `apk upgrade uapi`, unless the
-# operator disabled uhttpd: a restart would start it.
-if /etc/init.d/uhttpd enabled; then
-	/etc/init.d/uhttpd restart >/dev/null 2>&1
+# operator disabled uhttpd, which then stays stopped.
+enabled=0
+/etc/init.d/uhttpd enabled && enabled=1
+[ "$$enabled" = 1 ] && /etc/init.d/uhttpd stop >/dev/null 2>&1
+# These hold a 24 h replay window and state that a reboot clears too, so each starts empty at an
+# install or upgrade. An older uapi kept four of them in /tmp, 0755 with files 0644, and its cached
+# VM writes them until the stop above. No request of the new version runs before the start below,
+# so the removal deletes none of its state. Only an entry that is itself a directory owned by root
+# is removed.
+for d in /var/run/uapi-idempotency /var/run/uapi-metrics /var/run/uapi-ratelimit \
+	/var/run/uapi-error-ring /var/run/uapi-token-update /var/run/uapi-interrupted-writes \
+	/tmp/uapi-idempotency /tmp/uapi-metrics /tmp/uapi-ratelimit /tmp/uapi-error-ring; do
+	find "$$d" -maxdepth 0 -type d -user 0 -exec rm -rf {} \; 2>/dev/null
+done
+if [ "$$enabled" = 1 ]; then
+	/etc/init.d/uhttpd start >/dev/null 2>&1
 	# A uhttpd that cannot load a plugin exits within a second, and procd then reports the
 	# instance stopped. The feed of a release is rebuilt after it, so `apk add uapi` can pull a
 	# uhttpd-mod-ucode of a newer build than the uhttpd of the image, and none of the uhttpd
@@ -101,15 +114,6 @@ uapi: uhttpd is not running after its restart, so neither uapi nor LuCI answers.
 EOF
 	fi
 fi
-# These hold a 24 h replay window and state that a reboot clears too, so each starts empty at an
-# install or upgrade. An older uapi kept four of them in /tmp, 0755 with files 0644, and its cached
-# VM writes them until the restart above. Only an entry that is itself a directory owned by root is
-# removed.
-for d in /var/run/uapi-idempotency /var/run/uapi-metrics /var/run/uapi-ratelimit \
-	/var/run/uapi-error-ring /var/run/uapi-token-update /var/run/uapi-interrupted-writes \
-	/tmp/uapi-idempotency /tmp/uapi-metrics /tmp/uapi-ratelimit /tmp/uapi-error-ring; do
-	find "$$d" -maxdepth 0 -type d -user 0 -exec rm -rf {} \; 2>/dev/null
-done
 # Only show the bootstrap message when no token exists yet. The token store
 # is no file of the package, so it survives upgrades and remove/reinstall, and
 # on second-and-later installs the operator already knows the drill.

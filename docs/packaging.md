@@ -226,10 +226,27 @@ the script runs at first boot instead. That single run:
 4. If step 2 or 3 changed something, commits the uhttpd config and, if uhttpd is
    enabled, reloads it.
 
-`postinst` then restarts uhttpd, because uhttpd-mod-ucode caches the compiled VM
-at parent startup and a reload would keep serving the previous version's code.
+`postinst` then stops uhttpd, removes the runtime state of uapi, and starts
+uhttpd again. uhttpd-mod-ucode caches the compiled VM at parent startup, so a
+reload would keep serving the previous version's code.
 
-One second after the restart, `postinst` asks procd whether every uhttpd
+The removal covers `/var/run/uapi-idempotency`, `/var/run/uapi-metrics`,
+`/var/run/uapi-ratelimit`, `/var/run/uapi-error-ring`,
+`/var/run/uapi-token-update` and `/var/run/uapi-interrupted-writes`, and the
+four that an older uapi kept in `/tmp` with mode 0755 and files 0644. It removes
+each only when it is itself a directory that root owns. They hold the 24 h
+replay window of the idempotency cache and state that a reboot clears too, so
+each starts empty in a directory that uapi creates 0700: the counters start
+again from zero, which Prometheus reads as a reset, every token has a full
+burst, `recent_errors` and `interrupted_writes` are empty, and the idempotency
+cache replays nothing from before. The removal comes after the stop, because
+the previous version keeps writing those directories until uhttpd stops it. It
+comes before the start, so that it deletes no state of a request of the new
+version, such as the reply that the idempotency cache keeps for a retry. A
+request of the previous version still in flight at the stop can write one
+again, and that one stays until a reboot.
+
+One second after the start, `postinst` asks procd whether every uhttpd
 instance runs. A uhttpd that cannot load a plugin exits within that second. When
 one does not run, `postinst` prints that neither uapi nor LuCI answers, and the
 commands that align `uhttpd` and its `uhttpd-mod-*` on the feed (see
@@ -238,24 +255,10 @@ an image whose feed was rebuilt after it. It reports and does not
 upgrade them itself. The install still ends with status 0, because the package
 files are in place.
 
-Both steps leave a disabled uhttpd stopped. On OpenWrt, `reload` and `restart`
+Both steps leave a disabled uhttpd stopped. On OpenWrt, `reload` and `start`
 both start a stopped service, and an operator can disable uhttpd on purpose, for
 example because another web server uses its ports. That operator starts uhttpd
 when they want the API.
-
-After the restart, `postinst` removes `/var/run/uapi-idempotency`,
-`/var/run/uapi-metrics`, `/var/run/uapi-ratelimit`, `/var/run/uapi-error-ring`,
-`/var/run/uapi-token-update` and `/var/run/uapi-interrupted-writes`, and the
-four that an older uapi kept in `/tmp` with mode 0755 and files 0644. It removes
-each only when it is itself a directory that root owns. They hold the 24 h
-replay window of the idempotency cache and state that a reboot clears too, so
-each starts empty in a directory that uapi creates 0700: the counters start
-again from zero, which Prometheus reads as a reset, every token has a full
-burst, `recent_errors` and `interrupted_writes` are empty, and the idempotency
-cache replays nothing from before. The removal comes after the restart, because
-the previous version keeps writing those directories until uhttpd stops it. A
-request of the previous version still in flight at the restart can write one
-again, and that one stays until a reboot.
 
 After that, `https://<router>/api/v4/healthz` is reachable if uhttpd is enabled.
 

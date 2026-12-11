@@ -931,10 +931,10 @@ journal under `/var/run`, in directories of mode 0700 with files of mode 0600.
 It uses one only when `state_dir.owned()` accepts it: a directory owned by
 the effective uid of the request process, that neither the group nor others
 can write. One of its own with another mode is narrowed to 0700. A package
-install or upgrade, after its uhttpd restart, removes these six directories
-and the four that an older uapi kept in `/tmp`, each when it is a directory
-that root owns. A request of the older version still in flight at the restart
-can write one of them again.
+install or upgrade stops uhttpd, removes these six directories and the four
+that an older uapi kept in `/tmp`, each when it is a directory that root owns,
+and then starts uhttpd. A request of the older version still in flight at the
+stop can write one of them again.
 
 `/var/run` is tmpfs on OpenWrt, as `/var` is `/tmp`: rate-limit buckets,
 idempotency entries, metrics counters, recent errors, sentinels and
