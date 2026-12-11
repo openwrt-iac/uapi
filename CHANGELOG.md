@@ -8,6 +8,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The README and `docs/installation.md` install uapi from the packages feed of
+  OpenWrt on OpenWrt main.** The project feed stays the source on OpenWrt 25.12,
+  and gets each release before openwrt/packages takes it. (#518)
 - **The APK of the project feed is the package of openwrt/packages.**
   `build/openwrt/uapi/` holds what `admin/uapi/` holds there: the Makefile,
   `files/`, `test.sh` and `test-version.sh`. The SDK builds the APK from a
