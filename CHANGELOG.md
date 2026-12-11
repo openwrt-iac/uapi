@@ -6,6 +6,20 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **The package installs the token store `/etc/config/uapi` as a conffile, with
+  mode 0600, as OpenWrt packages install their uci config.** The install hook
+  no longer creates it from `/usr/share/uapi/config.template`, which the
+  package no longer installs, and no longer sets its mode. Once the store holds
+  a token, each upgrade keeps it and leaves `/etc/config/uapi.apk-new` beside
+  it, which uci ignores. `apk del --purge` now deletes the store and its
+  tokens, and an upgrade keeps them, with or without `--purge`. The upgrade
+  from 3.3.0 to 4.1.x, whose hook created the store, keeps the store and its
+  tokens. A move back to a release before 4.2.0 with `--purge` deletes them:
+  make it without `--purge`. A store that `uapi-token create` made up to 3.2.0
+  keeps its mode 0644: run `chmod 600 /etc/config/uapi` on it. (#516)
+
 ### Fixed
 
 - **An install or an upgrade clears the runtime state of uapi while uhttpd is
