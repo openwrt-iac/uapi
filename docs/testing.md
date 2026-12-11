@@ -77,13 +77,16 @@ investigate before pushing.
    denied with `unmanaged_resource` → `POST .../adopt` → writable.
 7. **APK install smoke test.** Fresh OpenWrt main snapshot → align the uhttpd
    packages on the feed, as `docs/installation.md` asks → `apk add uapi` → the
-   package depends on a netifd version, which keeps it off 25.12 → the
-   uci-defaults hook wires uhttpd and creates the token store → curl works. It
-   also upgrades from 3.2.0, the last release whose package shipped
-   `/etc/config/uapi`: with tokens, which the store keeps, with the store as
-   shipped, which the hook creates again, and with `--purge`, which loses the
-   tokens. Each time it checks that no `.apk-new` is left and that `sysupgrade
-   -l` lists the store. CI runs it in the `package` job, on the APK that the job
+   package depends on a netifd version, which keeps it off 25.12 → the package
+   installs the token store and the uci-defaults hook wires uhttpd → curl
+   works. It also upgrades from 3.2.0, whose package shipped `/etc/config/uapi`
+   too: with tokens, which the store keeps, with the store as shipped, and with
+   `--purge`, which keeps the tokens too. It upgrades from 4.1.1, whose hook
+   created the store, with a token that the store keeps. Each time it checks
+   that the package owns the store, with mode 0600, and that `sysupgrade -l`
+   lists it. It also checks that `apk del` keeps a store with a token and that
+   `apk del --purge` deletes it.
+   CI runs it in the `package` job, on the APK that the job
    builds with the snapshot SDK of OpenWrt main: on a release tag, on
    `workflow_dispatch`, and on a pull request that changes what goes into the
    APK, how it is built, or this test, by the list of paths in the `lint` job of

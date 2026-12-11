@@ -3,23 +3,26 @@ set -eu
 
 APK_PATH=${1:-}
 OLD_APK=${2:-}
-[ -n "$APK_PATH" ] || { echo "usage: $0 <path-to-uapi.apk> [<path-to-uapi-3.2.0-or-earlier.apk>]"; exit 1; }
+PREV_APK=${3:-}
+[ -n "$APK_PATH" ] || { echo "usage: $0 <path-to-uapi.apk> [<path-to-uapi-3.2.0.apk> [<path-to-uapi-4.1.1.apk>]]"; exit 1; }
 [ -f "$APK_PATH" ] || { echo "no such file: $APK_PATH"; exit 1; }
 [ -z "$OLD_APK" ] || [ -f "$OLD_APK" ] || { echo "no such file: $OLD_APK"; exit 1; }
+[ -z "$PREV_APK" ] || [ -f "$PREV_APK" ] || { echo "no such file: $PREV_APK"; exit 1; }
 
 SSH="tests/vm/ssh.sh"
 URL=http://127.0.0.1:8080/api/v4
 
 fail() { echo "FAIL: $*"; exit 1; }
 
-# The package ships no token store, so its conffiles entry reaches sysupgrade through
-# /lib/upgrade/keep.d/uapi rather than conffiles_static. base-files keeps all of /etc/config/ too.
 assert_store_kept() {
 	$SSH 'test -f /etc/config/uapi' || fail "/etc/config/uapi is missing $1"
 	$SSH 'test "$(find /etc/config/uapi -perm 600)" = /etc/config/uapi' || fail "/etc/config/uapi is not mode 0600 $1"
-	$SSH 'test ! -e /etc/config/uapi.apk-new' || fail "/etc/config/uapi.apk-new exists $1"
-	$SSH 'grep -qx /etc/config/uapi /lib/upgrade/keep.d/uapi' || fail "/lib/upgrade/keep.d/uapi does not name the token store $1"
+	$SSH 'apk info -W /etc/config/uapi | grep -q "owned by uapi-"' || fail "the package does not own /etc/config/uapi $1"
 	$SSH 'sysupgrade -l | grep -qx /etc/config/uapi' || fail "sysupgrade -l does not list the token store $1"
+}
+
+assert_no_token() {
+	$SSH 'uci -q show uapi | grep -q "=token$"' && fail "the token store holds a token $1" || true
 }
 
 push_file() { $SSH "cat > $2" < "$1"; }
@@ -44,9 +47,9 @@ $SSH 'uci show uhttpd.main.ucode_prefix' | grep -q '/api/v4=/usr/share/uapi/main
 	|| fail "ucode_prefix not wired by uci-defaults"
 $SSH 'test ! -e /etc/uci-defaults/99-uapi' || fail "uci-defaults script was not removed after running"
 
-echo "--- post-install: the hook created the token store from the template ---"
+echo "--- post-install: the package installed the token store, without a token ---"
 assert_store_kept "after a fresh install"
-$SSH 'cmp /etc/config/uapi /usr/share/uapi/config.template' || fail "/etc/config/uapi is not the template"
+assert_no_token "after a fresh install"
 $SSH 'uapi-token list' || fail "uapi-token list failed on a store without tokens"
 
 echo "--- /api/v4/healthz reachable ---"
@@ -71,9 +74,9 @@ echo "--- token store preserved across reinstall (apk add same package over itse
 $SSH 'cp /etc/config/uapi /tmp/uapi.conf.before'
 $SSH 'apk add --allow-untrusted --force-reinstall /tmp/uapi.apk 2>&1 | tail -5 || apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
 $SSH 'test -f /etc/config/uapi' || fail "/etc/config/uapi vanished on reinstall"
-$SSH 'test ! -e /etc/config/uapi.apk-new' || fail "/etc/config/uapi.apk-new exists after reinstall"
 $SSH 'cmp /etc/config/uapi /tmp/uapi.conf.before' \
 	|| fail "/etc/config/uapi changed on reinstall"
+$SSH 'uci show >/dev/null' || fail "uci fails beside the files that the reinstall left in /etc/config"
 reinstall_check=$(curl -sS -H "Authorization: Bearer $ADMIN_TOKEN" -w "\n%{http_code}" "$URL/system")
 echo "$reinstall_check" | tail -1 | grep -q '^200$' \
 	|| fail "token from before reinstall no longer works"
@@ -93,46 +96,75 @@ $SSH 'apk del uapi 2>&1 | tail -5'
 $SSH 'uci show uhttpd.main.ucode_prefix' 2>/dev/null | grep '/api/v4=' && fail "ucode_prefix still wired after removal" || true
 echo "  prefix removed"
 
-echo "--- /etc/config/uapi preserved across remove ---"
+echo "--- a token store that holds a token is preserved across remove ---"
 $SSH 'test -f /etc/config/uapi' || fail "/etc/config/uapi disappeared on remove"
 
-# Up to 3.2.0 the package shipped /etc/config/uapi, so the upgrade from such a release is where apk
-# can delete the token store. It runs with tokens, with the store as shipped, and with --purge.
-from_old() {
+echo "--- apk del --purge deletes the token store ---"
+$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
+$SSH 'apk del --purge uapi 2>&1 | tail -5'
+$SSH 'test ! -e /etc/config/uapi' || fail "/etc/config/uapi is still there after apk del --purge"
+
+install_release() {
 	$SSH 'apk del uapi >/dev/null 2>&1; rm -f /etc/config/uapi /etc/config/uapi.apk-new'
-	$SSH 'apk add --allow-untrusted /tmp/uapi-old.apk 2>&1 | tail -5'
-	$SSH 'apk info -W /etc/config/uapi | grep -q "owned by uapi-"' \
-		|| fail "$(basename "$OLD_APK") does not ship /etc/config/uapi"
+	$SSH "apk add --allow-untrusted $1 2>&1 | tail -5"
+	$SSH 'test -f /etc/config/uapi' || fail "$1 left no /etc/config/uapi"
+	if $SSH 'apk info -W /etc/config/uapi 2>&1' | grep -q 'owned by uapi-'; then owned=yes; else owned=no; fi
+	[ "$owned" = "$2" ] || fail "$1: the package owns /etc/config/uapi: $owned, expected $2"
+}
+
+upgrade_keeps_tokens() {
+	install_release "$1" "$2"
+	TOKEN=$($SSH 'uapi-token create --name upgrade --scope "*:ro"' 2>/dev/null | head -1)
+	[ -n "$TOKEN" ] || fail "uapi-token create of $1 produced no token"
+	$SSH 'cp /etc/config/uapi /tmp/uapi.conf.before'
+	$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
+	$SSH 'cmp /etc/config/uapi /tmp/uapi.conf.before' || fail "the upgrade from $1 changed /etc/config/uapi"
+	assert_store_kept "after the upgrade from $1 with tokens"
+	upgraded=$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $TOKEN" "$URL/system")
+	[ "$upgraded" = "200" ] || fail "a token of $1 expected 200 after the upgrade, got $upgraded"
 }
 
 if [ -n "$OLD_APK" ]; then
 	push_file "$OLD_APK" /tmp/uapi-old.apk
 
-	echo "--- upgrade from $(basename "$OLD_APK") keeps the tokens and removes the .apk-new ---"
-	from_old
-	OLD_TOKEN=$($SSH 'uapi-token create --name upgrade --scope "*:ro"' 2>/dev/null | head -1)
-	[ -n "$OLD_TOKEN" ] || fail "uapi-token create of the old release produced no token"
-	$SSH 'touch /etc/config/uapi.apk-new && cp /etc/config/uapi /tmp/uapi.conf.before'
-	$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
-	$SSH 'cmp /etc/config/uapi /tmp/uapi.conf.before' || fail "the upgrade changed /etc/config/uapi"
-	assert_store_kept "after the upgrade with tokens"
+	echo "--- upgrade from $(basename "$OLD_APK") keeps the tokens ---"
+	upgrade_keeps_tokens /tmp/uapi-old.apk yes
 	$SSH 'uci show uhttpd.main.ucode_prefix' | grep '/api/v3=' && fail "the upgrade left the /api/v3 mount" || true
-	upgraded=$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $OLD_TOKEN" "$URL/system")
-	[ "$upgraded" = "200" ] || fail "a token of the old release expected 200 after the upgrade, got $upgraded"
 
-	echo "--- upgrade from $(basename "$OLD_APK") with the store as shipped: apk deletes it, the hook creates it ---"
-	from_old
+	echo "--- upgrade from $(basename "$OLD_APK") with the store as shipped ---"
+	install_release /tmp/uapi-old.apk yes
 	$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
 	assert_store_kept "after the upgrade with the store as shipped"
-	$SSH 'cmp /etc/config/uapi /usr/share/uapi/config.template' || fail "/etc/config/uapi is not the template"
+	assert_no_token "after the upgrade with the store as shipped"
 
-	echo "--- upgrade from $(basename "$OLD_APK") with --purge loses the tokens ---"
-	from_old
+	# apk-tools 3 deletes a changed conffile with --purge only when it removes the package.
+	echo "--- upgrade from $(basename "$OLD_APK") with --purge keeps the tokens ---"
+	install_release /tmp/uapi-old.apk yes
 	$SSH 'uapi-token create --name purged --scope "*:ro" >/dev/null 2>&1'
+	$SSH 'cp /etc/config/uapi /tmp/uapi.conf.before'
 	$SSH 'apk --purge add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
-	$SSH 'cmp /etc/config/uapi /usr/share/uapi/config.template' || fail "the store kept its tokens through --purge"
+	$SSH 'cmp /etc/config/uapi /tmp/uapi.conf.before' || fail "the upgrade with --purge changed /etc/config/uapi"
 
-	$SSH 'rm -f /tmp/uapi.conf.before /tmp/uapi-old.apk'
+	$SSH 'rm -f /tmp/uapi-old.apk'
 fi
+
+if [ -n "$PREV_APK" ]; then
+	push_file "$PREV_APK" /tmp/uapi-prev.apk
+
+	echo "--- upgrade from $(basename "$PREV_APK"), whose package does not own the store, keeps the tokens ---"
+	upgrade_keeps_tokens /tmp/uapi-prev.apk no
+
+	echo "--- a move back to $(basename "$PREV_APK") keeps the tokens, and loses them with --purge ---"
+	$SSH 'cp /etc/config/uapi /tmp/uapi.conf.before'
+	$SSH 'apk add --allow-untrusted /tmp/uapi-prev.apk 2>&1 | tail -5'
+	$SSH 'cmp /etc/config/uapi /tmp/uapi.conf.before' || fail "the move back to $(basename "$PREV_APK") changed /etc/config/uapi"
+	$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
+	$SSH 'apk --purge add --allow-untrusted /tmp/uapi-prev.apk 2>&1 | tail -5'
+	assert_no_token "after the move back to $(basename "$PREV_APK") with --purge"
+
+	$SSH 'rm -f /tmp/uapi-prev.apk'
+fi
+
+$SSH 'rm -f /tmp/uapi.conf.before'
 
 echo "release apk smoke ok"

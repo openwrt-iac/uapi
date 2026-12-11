@@ -299,11 +299,11 @@ config token 'ci_bot'
   carries an `Idempotency-Key` returns it again to a retry with the same key and
   body, see `docs/tokens.md`.
 - Salt is 64 random bits (16 hex chars); hash is `sha256(salt || ":" || token)`.
-- `/etc/config/uapi` has mode 0600, which the install hook sets, and is no
-  file of the package, so apk keeps it across upgrades and removal.
-  sysupgrade keeps it because base-files lists all of `/etc/config/` in its
-  keep.d, and `/lib/upgrade/keep.d/uapi` names it
-  while the package is installed.
+- `/etc/config/uapi` is a conffile of the package with mode 0600, and libuci
+  keeps that mode at each commit. apk keeps a store that holds a token across
+  upgrades and removal, and sysupgrade keeps it because base-files lists all of
+  `/etc/config/` in its keep.d. A store that `uapi-token create` made up to
+  3.2.0 has mode 0644 and keeps it: run `chmod 600 /etc/config/uapi` on it.
 - last-used tracking is throttled to ~1 write/minute per token via a tmpfs
   sentinel (`/var/run/uapi-token-update/<token-id>`, or the sha256 of a
   name longer than 63 characters); the wire response

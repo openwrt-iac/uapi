@@ -58,10 +58,11 @@ can read a cache that a tag saves.
 
 Operators who want a runtime per-arch smoke test (the CI matrix only
 verifies compile) can run
-`tests/integration/release_apk_smoke.sh <path-to-apk> [<path-to-3.2.0-apk>]`
-against their own arch's QEMU VM or live router. With the second argument
-it also upgrades from 3.2.0, the last release whose package shipped
-`/etc/config/uapi`.
+`tests/integration/release_apk_smoke.sh <path-to-apk> [<path-to-3.2.0-apk>
+[<path-to-4.1.1-apk>]]` against their own arch's QEMU VM or live router. With
+the second argument it also upgrades from 3.2.0, the last release whose package
+shipped `/etc/config/uapi` before 4.2.0. With the third it also upgrades from
+4.1.1, whose package does not own the store, and moves back to it.
 
 ## Versioning
 
@@ -339,7 +340,8 @@ on its branch the same way.
    - `make package/uapi/compile` in the SDK
    - APK and SBOM upload as workflow artifacts
    - VM smoke test (`tests/integration/release_apk_smoke.sh`) on the snapshot
-     image of OpenWrt main, including the upgrade from the 3.2.0 APK
+     image of OpenWrt main, including the upgrades from the 3.2.0 and 4.1.1
+     APKs
 
    Once `package` and `integration` pass, `release-apk` creates the GitHub
    Release and attaches the APK and the SBOM (always; RCs get `--prerelease`).
