@@ -376,20 +376,22 @@ jobs:
         if: env.BUILD == 'true'
         run: TIMEOUT=180 tests/vm/wait.sh
 
-      # 3.2.0 is the last release whose package shipped /etc/config/uapi, so the upgrade from it is
-      # the one that can lose the token store. It stays pinned when later releases ship.
-      - name: Fetch the 3.2.0 APK
+      # 3.2.0 is the last release whose package shipped the token store before 4.2.0. From 3.3.0 to
+      # 4.1.x the hook created it instead, so no package owns it on 4.1.1.
+      - name: Fetch the 3.2.0 and 4.1.1 APKs
         if: env.BUILD == 'true'
         id: old_apk
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v3.2.0 -p 'uapi-*.apk' -D /tmp/old-apk
+          gh release download v4.1.1 -p 'uapi-*.apk' -D /tmp/prev-apk
           echo "apk=$(ls /tmp/old-apk/uapi-*.apk)" >> $GITHUB_OUTPUT
+          echo "prev=$(ls /tmp/prev-apk/uapi-*.apk)" >> $GITHUB_OUTPUT
 
       - name: Install APK in VM and run smoke test
         if: env.BUILD == 'true'
-        run: tests/integration/release_apk_smoke.sh "${{ steps.find_apk.outputs.apk }}" "${{ steps.old_apk.outputs.apk }}"
+        run: tests/integration/release_apk_smoke.sh "${{ steps.find_apk.outputs.apk }}" "${{ steps.old_apk.outputs.apk }}" "${{ steps.old_apk.outputs.prev }}"
 
       - name: Capture serial log on failure
         if: env.BUILD == 'true' && failure()

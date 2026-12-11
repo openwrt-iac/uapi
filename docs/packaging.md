@@ -37,17 +37,9 @@ open as openwrt/packages#30752, and is not a blocker.
                                           the directory, so this needs no list here)
 /usr/share/uapi/resources/*.uc           curated resource modules
 /usr/share/uapi/openapi.json             generated OpenAPI 3.1 spec, without whitespace
-/usr/share/uapi/config.template          comments that 99-uapi copies to a new token store
 /usr/bin/uapi-token                      token CLI
 /etc/uci-defaults/99-uapi                one-shot install hook
-/lib/upgrade/keep.d/uapi                 names /etc/config/uapi for sysupgrade (written by the build)
-```
-
-Created by the install hook when it does not exist, and never a file of the
-package:
-
-```
-/etc/config/uapi                         token store, mode 0600
+/etc/config/uapi                         token store, a conffile of mode 0600
 ```
 
 uapi creates its runtime files under `/var/run` and `/var/lock` on first use.
@@ -167,12 +159,9 @@ uhttpd does not compress it. The compact copy is about 30% smaller.
 `build/openapi.json` stays indented in the repository, because reviews read its
 diffs. The uapi package of the OpenWrt packages feed builds from the release
 tarball and copies `build/openapi.json` as it is, so it installs the indented
-file until its Makefile runs `tools/compact_json.py`. Its Makefile must also
-install `files/usr/share/uapi/config.template` into `/usr/share/uapi/`, and no
-longer install a file at `/etc/config/uapi`, whose source the tarball no longer
-holds. Without the template the install hook creates no token store: the copy
-prints its error in the output of apk, the hook goes on, and `uapi-token create`
-creates the store at the first token.
+file until its Makefile runs `tools/compact_json.py`. Its Makefile installs the
+token store from its own `files/etc/config/uapi` with `INSTALL_CONF`, as this
+one does.
 
 ### 3. Build inside the SDK
 
@@ -213,17 +202,11 @@ The `postinst` script runs `/etc/uci-defaults/99-uapi` immediately on live
 installs (not chroots/INSTROOT builds) and then deletes the script. In an image,
 the script runs at first boot instead. That single run:
 
-1. Creates `/etc/config/uapi` from `/usr/share/uapi/config.template`, with mode
-   0600, when the file does not exist. It copies the template to a temporary
-   file and links that into place, so a store that `uapi-token create` makes at
-   the same moment is kept. On an existing store it only sets mode 0600, because
-   `uapi-token create` up to 3.2.0 made a missing store 0644 and libuci keeps
-   the mode of the file at each commit.
-2. Strips any older mount (`/api/v3=`, `/api/v2=`, `/api/v1=`) from
+1. Strips any older mount (`/api/v3=`, `/api/v2=`, `/api/v1=`) from
    `uhttpd.main.ucode_prefix`, so an upgraded box does not serve the same
    `main.uc` under a prefix whose surface no longer exists.
-3. Adds `/api/v4=/usr/share/uapi/main.uc` unless it is already listed.
-4. If step 2 or 3 changed something, commits the uhttpd config and, if uhttpd is
+2. Adds `/api/v4=/usr/share/uapi/main.uc` unless it is already listed.
+3. If step 1 or 2 changed something, commits the uhttpd config and, if uhttpd is
    enabled, reloads it.
 
 `postinst` then stops uhttpd, removes the runtime state of uapi, and starts
@@ -293,50 +276,49 @@ prefix entry survived past handler removal, uhttpd would dispatch `/api/v4/*` to
 a missing `main.uc` and every request would 500 until the operator manually
 fixed the uhttpd config. Reorder only with care.
 
-apk keeps the token store at `/etc/config/uapi`, because it is no file of the
-package, and `apk del --purge` keeps it too. To wipe it: `rm /etc/config/uapi`
-after removal. `apk del` also removes `/lib/upgrade/keep.d/uapi`, and a
-sysupgrade still keeps the store, because base-files lists all of
-`/etc/config/` in `/lib/upgrade/keep.d/base-files`.
+The token store at `/etc/config/uapi` is a conffile. `apk del` keeps it when it
+differs from the shipped file, as it does once it holds a token, and deletes it
+when it still equals the shipped file. `apk del --purge` deletes it in both
+cases. A sysupgrade after a removal keeps a store that apk kept, because
+base-files lists all of `/etc/config/` in `/lib/upgrade/keep.d/base-files`. To
+wipe the tokens: `apk del --purge uapi`, or `rm /etc/config/uapi` after the
+removal.
 
 ## Upgrade contract
 
-The token store at `/etc/config/uapi` is precious user state. The package does
-not install it, and the install hook creates it when it does not exist. apk then
-never writes, replaces or deletes it, at an upgrade, a reinstall or a removal.
+The token store at `/etc/config/uapi` is precious user state. The package
+installs it as a conffile, with mode 0600, as OpenWrt packages install their uci
+config, and libuci keeps that mode at each commit. apk-tools 3 protects `/etc`:
+at an upgrade or a reinstall it keeps a store that differs from the shipped
+file, and writes the shipped copy beside it as `/etc/config/uapi.apk-new`. A
+store that holds a token always differs, so each upgrade leaves that file, as it
+does for every package whose config the operator changed. uci ignores it, and
+it holds only the comments of the shipped store, so an operator can delete it.
+`apk upgrade --purge` keeps the store too: apk-tools 3 deletes a changed
+conffile with `--purge` only when the file leaves the package. That happens at
+a removal, and at a move back to a release before 4.2.0, which does not ship
+the store. Do such a move without `--purge`, else every token is lost.
+
+3.3.0 to 4.1.x shipped no store: their install hook created it, so no package
+owned it. At the upgrade from one of them, apk finds the store on disk, keeps it
+as it keeps a changed conffile, and the package owns it from then on. Up to
+3.2.0, `uapi-token create` made a missing store with mode 0644, and the hook of
+3.3.0 to 4.1.x set it to 0600. The package no longer sets that mode, so on a
+store that comes straight from 3.2.0 or earlier, run
+`chmod 600 /etc/config/uapi`.
 
 An upgrade from 3.x to 4.x happens on OpenWrt main only. The APK smoke test
 upgrades from 3.2.0 on the main snapshot. On 25.12, apk refuses the upgrade as
 a whole before it changes a file (see The netifd floor), so the router keeps
 3.x, its `/api/v3` mount and its token store.
 
-Up to 3.2.0 the package shipped a template at that path. apk-tools 3 protects
-`/etc`: at an upgrade it keeps a file there that differs from the one it
-installed, and writes the shipped copy beside it as `/etc/config/uapi.apk-new`.
-A store with tokens always differs, so every upgrade left that file. Do not
-install a file at `/etc/config/uapi` again.
-
-At the upgrade from 3.2.0 or earlier, the package that owned the store goes
-away, and apk-tools 3.0.5 then handles the file as it handles every file that
-leaves a package in a protected path. It keeps a store that holds tokens, and
-deletes one that still equals the shipped template, which the install hook then
-creates again. It also deletes the `/etc/config/uapi.apk-new` that the earlier
-upgrades left. `apk upgrade --purge` across that upgrade deletes the store, and
-the install hook then creates it again from the template, without a token: with
-`--purge`, apk deletes every file that the old package shipped and the new one
-does not, changed or not.
-
-sysupgrade keeps a conffile that a package ships only when it differs from the
+sysupgrade keeps a conffile that a package ships when it differs from the
 shipped file, by the checksum in `/lib/apk/packages/*.conffiles_static`, and it
 keeps every file that `/etc/sysupgrade.conf` and `/lib/upgrade/keep.d/*` name.
-`Package/uapi/conffiles` in the OpenWrt Makefile still lists `/etc/config/uapi`:
-for a listed conffile that the package does not ship, the build writes its path
-into `/lib/upgrade/keep.d/uapi`, as it does for the certificate and key of
-uhttpd. base-files lists all of `/etc/config/` in
-`/lib/upgrade/keep.d/base-files`, so a sysupgrade keeps the store without that
-entry too. The entry makes the package name its own store, so that its backup
-does not depend on a list of base-files. `tests/unit/package_test.uc` fails when
-the package installs a file at `/etc/config/uapi` or drops the entry.
+base-files lists all of `/etc/config/` in `/lib/upgrade/keep.d/base-files`, so a
+sysupgrade keeps the store in every case. `tests/unit/package_test.uc` fails
+when the package does not install the store with `INSTALL_CONF` or drops it
+from `Package/uapi/conffiles`.
 
 Files under `/usr/share/uapi/` are package-owned and freely overwritten by the
 upgrade; never add conffile markers to handler or library files there or
