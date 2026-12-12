@@ -42,7 +42,7 @@ function count_v6_leases_for(conn, iface) {
 	try { dev = conn.call("network.interface." + iface, "status", {})?.l3_device; } catch (e) {}
 	let seen = {};
 	for (let l in odhcpd_leases.read(conn))
-		if (l.interface == dev) seen[l.duid + " " + l.iaid + " " + l.ia_type] = true;
+		if (l.interface == dev && !l.self_generated) seen[l.duid + " " + l.iaid + " " + l.ia_type] = true;
 	return length(keys(seen));
 }
 
@@ -184,7 +184,7 @@ return {
 			active_leases_v4_box_total: { type: "integer", minimum: 0,
 			                          description: "Total IPv4 leases box-wide; dnsmasq leases are not interface-tagged" },
 			active_leases_v6_iface: { type: "integer", minimum: 0,
-			                          description: "IPv6 leases issued on this section's interface" },
+			                          description: "IPv6 leases that odhcpd assigned on this section's interface, a lease of several addresses or prefixes once. An address that a host registered with odhcpd (RFC 9686) does not count" },
 		},
 	},
 	schema_properties: {

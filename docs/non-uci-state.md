@@ -141,31 +141,35 @@ read-only collection, and a writable one puts it in its item view.
 - **Lock.** None; reads only.
 - **Format.** odhcpd gives the leases of each interface on which it serves
   DHCPv6. It keys them by the device, as in OpenWrt 25.12, or by the uci
-  interface with the device inside, since openwrt/odhcpd d81c530c, which
-  OpenWrt main took on 2026-12-05. The read takes both, and gives the device
-  as `interface`. An address that two interfaces on one device both give
-  reads once, since `ip` is the id. Each lease has an
-  `ipv6-addr` list for an address lease (`IA_NA`) and an
-  `ipv6-prefix` list for a delegated prefix (`IA_PD`). The read keeps the
-  leases with the flag `bound`, as LuCI and the lease file do, and gives one
-  entry for each address or prefix. As in LuCI, the list also holds the
-  addresses that hosts registered with odhcpd (RFC 9686, flag
+  interface with the device inside, since openwrt/odhcpd d81c530c, which OpenWrt
+  main took on 2026-12-05. The read takes both, and gives the device as
+  `interface`. An address that two interfaces on one device both give reads
+  once, since `ip` is the id. Each lease has an `ipv6-addr` list for an address
+  lease (`IA_NA`) and an `ipv6-prefix` list for a delegated prefix (`IA_PD`).
+  The read keeps the leases with the flag `bound`, as LuCI and the lease file
+  do, and gives one entry for each address or prefix. As in LuCI, the list also
+  holds the addresses that hosts registered with odhcpd (RFC 9686, flag
   `self-generated`), as `IA_NA` with `iaid` `0`, since such an entry has no
-  identity association, and with the name that odhcpd picks as `hostname`: the
-  name of its static lease, the name that the host sent, the name of its
-  DHCPv4 lease, or `dyn-` and the DUID in hex. A lease that odhcpd takes back
-  (flag `removing`) stays in the list until the client answers or odhcpd stops
-  sending it Reconfigure messages. `prefix_length` is null for an address.
-  `iaid` is the hex of the number, as the lease file wrote it, and
-  `expires_at` is the time of the read plus `valid`, or null for 4294967295.
-  `hostname` is the name that the client sent, null for the empty one, with a
-  control byte, the backslash and each byte that is not part of valid UTF-8
-  escaped as `\xNN` in lowercase hex, as rpcd-mod-luci escapes it, so the JSON
-  stays valid. The v4 read escapes the hostnames of dnsmasq the same way.
-  `interface` is the device that odhcpd names, for example `br-lan`.
-  `dhcp/servers` counts the leases of its interface, a lease of several
-  addresses once, through the `l3_device` that netifd reports for it. Two uci
-  interfaces on one device count each other's leases.
+  identity association. `self_generated` is true for them, as rpcd-mod-luci
+  marks them since 08e411711b, and false for a lease. Each one has the end of
+  its own `valid-lifetime` as `expires_at`, because the `valid` of the entry is
+  the longest lifetime of all addresses of the host. They have the name that
+  odhcpd picks as `hostname`: the name of its static lease, the name that the
+  host sent, the name of its DHCPv4 lease, or `dyn-` and the DUID in hex. A
+  lease that odhcpd takes back (flag `removing`) stays in the list until the
+  client answers or odhcpd stops sending it Reconfigure messages.
+  `prefix_length` is null for an address. `iaid` is the hex of the number, as
+  the lease file wrote it. For a lease, `expires_at` is the time of the read
+  plus `valid`, or null for 4294967295. `hostname` is the name that the client
+  sent, null for the empty one, with a control byte, the backslash and each byte
+  that is not part of valid UTF-8 escaped as `\xNN` in lowercase hex, as
+  rpcd-mod-luci escapes it, so the JSON stays valid. The v4 read escapes the
+  hostnames of dnsmasq the same way. `interface` is the device that odhcpd
+  names, for example `br-lan`. `dhcp/servers` counts the leases of its
+  interface, a lease of several addresses once, through the `l3_device` that
+  netifd reports for it. A registered address is not a lease that odhcpd
+  assigned, and does not count. Two uci interfaces on one device count each
+  other's leases.
 - **Pagination.** The cursor of a page is the `ip` of its last entry, for the
   IPv4 leases too: dnsmasq can hold two leases for one MAC, and holds one lease
   for each address. The `Link` to the next page keeps the `family`.
