@@ -126,8 +126,9 @@ writes. Grant each one as if it were `*:rw`:
   instance, so it chooses which programs uhttpd runs as root and which files it
   serves.
 - `dhcp:odhcpd:rw` sets `leasetrigger`, a program that odhcpd of OpenWrt 25.12
-  runs as root on each lease change. odhcpd of OpenWrt main ignores it since
-  2026-12-05.
+  runs as root on each lease change. On OpenWrt main, it sets `leasedir`, a
+  directory that odhcpd writes as root. When odhcpd runs in its jail, the init
+  script makes this directory writable for the group `odhcpd`, as root.
 - `dhcp:dnsmasq:rw` sets `leasefile`, a file that dnsmasq opens as root and
   rewrites with its
   leases.

@@ -230,6 +230,20 @@ t.describe('dhcp.odhcpd contract', () => {
 		t.assert_equal(h.patch(conn, ctx, { maindhcp: null }).status, 200);
 		t.assert_false(exists(conn._state.uci.dhcp.odhcpd, 'maindhcp'));
 	});
+
+	t.it('reads, writes and removes leasedir, which odhcpd of OpenWrt main takes in place of leasefile', () => {
+		let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+		let h = handler.make_singleton(odhcpd, { tx });
+		let ctx = { request_id: "01hx0000000000000000000000" };
+		let conn = ubus.stub({ uci: { dhcp: { odhcpd: { '.type': 'odhcpd', '.anonymous': false, maindhcp: '0',
+		                                                 leasedir: '/tmp/odhcpd/leases' } } } });
+		t.assert_equal(h.get(conn, ctx).body.leasedir, '/tmp/odhcpd/leases');
+		t.assert_equal(h.patch(conn, ctx, { leasedir: '/tmp/leases' }).status, 200);
+		t.assert_equal(conn._state.uci.dhcp.odhcpd.leasedir, '/tmp/leases');
+		t.assert_equal(h.patch(conn, ctx, { leasedir: null }).status, 200);
+		t.assert_false(exists(conn._state.uci.dhcp.odhcpd, 'leasedir'));
+		t.assert_equal(h.get(conn, ctx).body.leasedir, null);
+	});
 });
 
 // LuCI writes `list domain`, which the read answered as an array where the schema declares a
