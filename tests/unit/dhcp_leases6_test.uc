@@ -6,14 +6,14 @@ let leases = loadfile('src/resources/dhcp.leases.uc')();
 let servers = loadfile('src/resources/dhcp.servers.uc')();
 
 // `ubus call dhcp ipv6leases` of odhcpd 2026.11.17 as ucode reads it, with each u32 as a signed
-// int32: an address lease, a prefix delegation that does not expire, a lease of two addresses with
-// an iaid from 2^31, a lease that odhcpd only offered, and a client hostname with a space, a control
-// byte, a backslash and a byte that is not UTF-8.
+// int32: an address lease, whose address has the infinite lifetime of its prefix, a prefix delegation
+// that does not expire, a lease of two addresses with an iaid from 2^31, a lease that odhcpd only
+// offered, and a client hostname with a space, a control byte, a backslash and a byte that is not UTF-8.
 const REPLY = { device: {
 	uapi6a: { leases: [
 		{ duid: "000300019e09e3b126e0", iaid: 1633631943, hostname: "router-1", "accept-reconf": false,
 		  assigned: 2797, flags: [ "bound" ],
-		  "ipv6-addr": [ { address: "fd99:6::aed", "preferred-lifetime": 3600, "valid-lifetime": 7200 } ], valid: 7200 },
+		  "ipv6-addr": [ { address: "fd99:6::aed", "preferred-lifetime": -1, "valid-lifetime": -1 } ], valid: 7200 },
 	] },
 	"br-lan": { leases: [
 		{ duid: "00010001aabbccddeeff", iaid: 1, hostname: "", "accept-reconf": false, assigned: 5,
@@ -32,6 +32,17 @@ const REPLY = { device: {
 		  "ipv6-addr": [ { address: "fd99:6::e", "preferred-lifetime": 60, "valid-lifetime": 120 } ], valid: 120 },
 	] },
 } };
+
+// A registration of three addresses with their own lifetimes, one of them infinite, and a lease of
+// iaid 0 of the same DUID. odhcpd gives the registration the largest lifetime of its addresses as
+// `valid`.
+const REGISTRATION = { duid: "00030001aabbccddee05", hostname: "reg", flags: [ "bound", "self-generated" ],
+	"ipv6-addr": [ { address: "fd99:6::20", "preferred-lifetime": 60, "valid-lifetime": 120 },
+	               { address: "fd99:6::21", "preferred-lifetime": 600, "valid-lifetime": 900 },
+	               { address: "fd99:6::22", "preferred-lifetime": -1, "valid-lifetime": -1 } ], valid: -1 };
+const LEASE_IAID0 = { duid: "00030001aabbccddee05", iaid: 0, hostname: "reg", "accept-reconf": false, assigned: 16,
+	flags: [ "bound" ], "ipv6-addr": [ { address: "fd99:6::23", "preferred-lifetime": 60, "valid-lifetime": 120 } ],
+	valid: 120 };
 
 function with_reply(reply, fn) {
 	let c = bus.stub();
@@ -82,15 +93,15 @@ t.describe('odhcpd_leases.read', () => {
 	t.it('gives one entry for each address or prefix of a bound lease', () => {
 		t.assert_deep_equal(without_expiry(with_reply(REPLY, (c) => odhcpd_leases.read(c))), [
 			{ duid: "000300019e09e3b126e0", iaid: "615f3ec7", hostname: "router-1", interface: "uapi6a",
-			  ia_type: "IA_NA", ip: "fd99:6::aed", prefix_length: null },
+			  ia_type: "IA_NA", self_generated: false, ip: "fd99:6::aed", prefix_length: null },
 			{ duid: "00010001aabbccddeeff", iaid: "1", hostname: null, interface: "br-lan",
-			  ia_type: "IA_PD", ip: "fd99:7:100::", prefix_length: 56 },
+			  ia_type: "IA_PD", self_generated: false, ip: "fd99:7:100::", prefix_length: 56 },
 			{ duid: "00030001aabbccddee00", iaid: "d1390e7b", hostname: "laptop", interface: "br-lan",
-			  ia_type: "IA_NA", ip: "fd99:6::b", prefix_length: null },
+			  ia_type: "IA_NA", self_generated: false, ip: "fd99:6::b", prefix_length: null },
 			{ duid: "00030001aabbccddee00", iaid: "d1390e7b", hostname: "laptop", interface: "br-lan",
-			  ia_type: "IA_NA", ip: "fd99:6::c", prefix_length: null },
+			  ia_type: "IA_NA", self_generated: false, ip: "fd99:6::c", prefix_length: null },
 			{ duid: "00030001aabbccddee02", iaid: "4", hostname: "my host\\x01\\x5c\\xff", interface: "br-lan",
-			  ia_type: "IA_NA", ip: "fd99:6::e", prefix_length: null },
+			  ia_type: "IA_NA", self_generated: false, ip: "fd99:6::e", prefix_length: null },
 		]);
 	});
 
@@ -126,8 +137,19 @@ t.describe('odhcpd_leases.read', () => {
 			  flags: [ "bound", "removing" ],
 			  "ipv6-addr": [ { address: "fd99:6::10", "preferred-lifetime": 60, "valid-lifetime": 120 } ], valid: 120 },
 		] } } }, (c) => odhcpd_leases.read(c));
-		t.assert_deep_equal(map(r, (e) => [ e.ip, e.iaid, e.ia_type ]),
-		                    [ [ "fd99:6::f", "0", "IA_NA" ], [ "fd99:6::10", "5", "IA_NA" ] ]);
+		t.assert_deep_equal(map(r, (e) => [ e.ip, e.iaid, e.ia_type, e.self_generated ]),
+		                    [ [ "fd99:6::f", "0", "IA_NA", true ], [ "fd99:6::10", "5", "IA_NA", false ] ]);
+	});
+
+	t.it('gives each address that a host registered the end of its own valid lifetime', () => {
+		let before = time();
+		let r = with_reply({ interface: { lan: { device: "br-lan", leases: [ REGISTRATION ] } } },
+		                   (c) => odhcpd_leases.read(c));
+		let after = time();
+		t.assert_deep_equal(map(r, (e) => e.ip), [ "fd99:6::20", "fd99:6::21", "fd99:6::22" ]);
+		t.assert_true(r[0].expires_at >= before + 120 && r[0].expires_at <= after + 120);
+		t.assert_true(r[1].expires_at >= before + 900 && r[1].expires_at <= after + 900);
+		t.assert_equal(r[2].expires_at, null);
 	});
 
 	t.it('reads no lease when odhcpd does not run', () => {
@@ -159,6 +181,14 @@ t.describe('dhcp/servers counts the DHCPv6 leases of its interface', () => {
 		t.assert_equal(runtime({ up: true, l3_device: 'br-lan' }).active_leases_v6_iface, 3);
 		t.assert_equal(runtime({ up: true, l3_device: 'uapi6a' }).active_leases_v6_iface, 1);
 		t.assert_equal(runtime({ up: false }).active_leases_v6_iface, 0);
+	});
+	t.it('without the addresses that a host registered, so that a lease of iaid 0 of the same DUID counts', () => {
+		let count = (leases) => with_reply({ interface: { lan: { device: "br-lan", leases } } }, (c) => {
+			c.set_ubus_response('network.interface.lan', 'status', { up: true, l3_device: 'br-lan' });
+			return servers.fromUci({ '.type': 'dhcp', '.name': 'lan', interface: 'lan' }, c).runtime.active_leases_v6_iface;
+		});
+		t.assert_equal(count([ REGISTRATION ]), 0);
+		t.assert_equal(count([ REGISTRATION, LEASE_IAID0 ]), 1);
 	});
 	// The stock `config dhcp wan` names an interface that a device without a wan port lacks.
 	t.it('as 0 for an interface that netifd does not know, and keeps the v4 count', () => {

@@ -52,18 +52,21 @@ function read(conn) {
 	for (let d in ifaces)
 		for (let l in d.leases) {
 			if (index(l.flags, "bound") < 0) continue;
-			let na = l["ipv6-addr"] != null, valid = l.valid & 0xffffffff;
+			let na = l["ipv6-addr"] != null, self = index(l.flags, "self-generated") >= 0;
 			for (let a in na ? l["ipv6-addr"] : l["ipv6-prefix"]) {
 				// ip is the id and the cursor key, and two uci interfaces on one device can each
 				// give the same address.
 				if (seen[a.address]) continue;
 				seen[a.address] = true;
+				// The `valid` of a registration is the longest lifetime of all its addresses.
+				let valid = (self ? a["valid-lifetime"] : l.valid) & 0xffffffff;
 				push(leases, {
 					duid: l.duid,
 					iaid: sprintf("%x", l.iaid & 0xffffffff),
 					hostname: (l.hostname == "") ? null : escape_hostname(l.hostname),
 					interface: d.device,
 					ia_type: na ? "IA_NA" : "IA_PD",
+					self_generated: self,
 					ip: a.address,
 					prefix_length: na ? null : a["prefix-length"],
 					expires_at: (valid == 0xffffffff) ? null : now + valid,

@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`dhcp/odhcpd` models `leasedir`**, the directory where odhcpd of OpenWrt
+  main writes one lease file for each interface that it serves, in place of
+  `leasefile` and `leasetrigger`, as LuCI's `Lease directory` field. The
+  upgrade of odhcpd sets `/tmp/odhcpd/leases`. odhcpd of OpenWrt 25.12 ignores
+  it. (#511) (#519)
+- **The v6 entries of `dhcp/leases` carry `self_generated`**, true for an
+  address that a host registered with odhcpd (RFC 9686), as LuCI marks it, and
+  false for a lease. Such an address has the `iaid` `0`, which a lease can also
+  have. (#511) (#519)
+
 ### Removed
 
 - **The install no longer checks that uhttpd runs after its restart**, and
@@ -18,6 +30,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   restarts**, after an install, an upgrade or a removal of uapi. The restart
   came between 0 and 2 s after the end of apk, so it could cut off the answer
   to an operation that had succeeded. (#529)
+- **The `expires_at` of an address that a host registered with odhcpd is the end
+  of the valid lifetime of that address.** It was the end of the longest
+  lifetime of all addresses of the host, which odhcpd gives as the `valid` of
+  the entry. (#511) (#519)
+- **`active_leases_v6_iface` of `dhcp/servers` no longer counts the addresses
+  that hosts registered with odhcpd**, which odhcpd did not assign. A
+  registration has no iaid, so the count also merged it with a lease of iaid 0
+  of the same host. (#511) (#519)
 
 ## [4.1.2] - 2026-12-23
 

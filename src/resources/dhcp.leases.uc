@@ -51,9 +51,10 @@ return {
 	list_fn: list_fn,
 	parse_leases: parse_leases,
 	schema_properties: {
-		expires_at: { type: ["integer", "null"], description: "Unix epoch seconds when the lease expires, null for a lease that does not expire. dnsmasq writes 0 for such a v4 lease, and odhcpd gives 0xffffffff for such a v6 lease" },
+		expires_at: { type: ["integer", "null"], description: "Unix epoch seconds when the lease expires, null for a lease that does not expire. dnsmasq writes 0 for such a v4 lease, and odhcpd gives 0xffffffff for such a v6 lease. For an address that a host registered with odhcpd, the end of the valid lifetime of that address" },
 		mac: { type: "string", description: "Client MAC address (v4 entries only)" },
-		iaid: { type: "string", description: "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, so `0` alone does not mark a registered address" },
+		iaid: { type: "string", description: "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, and `self_generated` tells them apart" },
+		self_generated: { type: "boolean", description: "true for an address that a host registered with odhcpd (RFC 9686, flag `self-generated`), which odhcpd did not assign, as LuCI marks it. false for a lease (v6 entries only)" },
 		interface: { type: "string", description: "Network device that odhcpd served the lease on, such as `br-lan`, not the uci interface (v6 entries only)" },
 		ia_type: { type: "string", enum: [ "IA_NA", "IA_PD" ], description: "An address (`IA_NA`), also for an address that a host registered with odhcpd, or a delegated prefix (`IA_PD`) (v6 entries only)" },
 		prefix_length: { type: ["integer", "null"], description: "Length of a delegated prefix; null for an address (v6 entries only)" },
