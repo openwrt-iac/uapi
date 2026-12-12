@@ -48,7 +48,7 @@ until [ "$(own_lease | jq length)" = 1 ]; do
 	sleep 1
 done
 lease=$(own_lease | jq -c '.[0]')
-printf '%s' "$lease" | jq -e '.ia_type == "IA_NA" and .prefix_length == null and (.ip | startswith("fd27:6::")) and .expires_at > now and .hostname == "foo!"' >/dev/null \
+printf '%s' "$lease" | jq -e '.ia_type == "IA_NA" and .self_generated == false and .prefix_length == null and (.ip | startswith("fd27:6::")) and .expires_at > now and .hostname == "foo!"' >/dev/null \
 	|| fail "the lease on uapi27a read wrong: $lease"
 r=$(call "$URL/dhcp/leases/$(printf '%s' "$lease" | jq -r .ip)?family=v6")
 [ "$(echo "$r" | tail -1)" = 200 ] || fail "GET of the lease by its ip: $r"

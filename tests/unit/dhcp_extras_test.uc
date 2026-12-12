@@ -248,8 +248,9 @@ t.describe('dhcp.odhcpd contract', () => {
 		let notes = map(h.sweep(conn)[0].errors, (x) => [ x.field, index(x.message, 'cfg02a1b2') >= 0,
 		                                                 index(x.message, 'odhcpd of OpenWrt 25.12 uses') >= 0 &&
 		                                                 index(x.message, 'odhcpd of OpenWrt main ignores') >= 0 ]);
-		t.assert_deep_equal(notes, [ [ 'maindhcp', true, false ], [ 'leasefile', true, true ],
-		                             [ 'leasetrigger', true, true ], [ 'loglevel', true, false ] ]);
+		t.assert_deep_equal(notes, [ [ 'maindhcp', true, false ], [ 'leasedir', true, false ],
+		                             [ 'leasefile', true, true ], [ 'leasetrigger', true, true ],
+		                             [ 'loglevel', true, false ] ]);
 		conn._state.uci.dhcp.cfg02a1b2 = { '.type': 'odhcpd', '.anonymous': true, maindhcp: 'yes',
 		                                   loglevel: '7 ', leasefile: [ '/tmp/a', '/tmp/b' ] };
 		t.assert_deep_equal(h.sweep(conn), []);
@@ -261,6 +262,20 @@ t.describe('dhcp.odhcpd contract', () => {
 		t.assert_deep_equal([ conn._state.uci.dhcp.odhcpd.loglevel, conn._state.uci.dhcp.cfg02a1b2.loglevel ], [ '5', '1' ]);
 		delete conn._state.uci.dhcp.cfg02a1b2;
 		t.assert_deep_equal(h.sweep(conn), []);
+	});
+
+	t.it('reads, writes and removes leasedir, which odhcpd of OpenWrt main takes in place of leasefile', () => {
+		let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+		let h = handler.make_singleton(odhcpd, { tx });
+		let ctx = { request_id: "01hx0000000000000000000000" };
+		let conn = ubus.stub({ uci: { dhcp: { odhcpd: { '.type': 'odhcpd', '.anonymous': false, maindhcp: '0',
+		                                                 leasedir: '/tmp/odhcpd/leases' } } } });
+		t.assert_equal(h.get(conn, ctx).body.leasedir, '/tmp/odhcpd/leases');
+		t.assert_equal(h.patch(conn, ctx, { leasedir: '/tmp/leases' }).status, 200);
+		t.assert_equal(conn._state.uci.dhcp.odhcpd.leasedir, '/tmp/leases');
+		t.assert_equal(h.patch(conn, ctx, { leasedir: null }).status, 200);
+		t.assert_false(exists(conn._state.uci.dhcp.odhcpd, 'leasedir'));
+		t.assert_equal(h.get(conn, ctx).body.leasedir, null);
 	});
 });
 
