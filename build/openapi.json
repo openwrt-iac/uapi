@@ -38035,7 +38035,7 @@
 							"integer",
 							"null"
 						],
-						"description": "Unix epoch seconds when the lease expires, null for a lease that does not expire. dnsmasq writes 0 for such a v4 lease, and odhcpd gives 0xffffffff for such a v6 lease"
+						"description": "Unix epoch seconds when the lease expires, null for a lease that does not expire. dnsmasq writes 0 for such a v4 lease, and odhcpd gives 0xffffffff for such a v6 lease. For an address that a host registered with odhcpd, the end of the valid lifetime of that address"
 					},
 					"mac": {
 						"type": "string",
@@ -38043,7 +38043,11 @@
 					},
 					"iaid": {
 						"type": "string",
-						"description": "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, so `0` alone does not mark a registered address"
+						"description": "Identity association id, in hex (v6 entries only). `0` for an address that a host registered with odhcpd (RFC 9686), which has none. A lease can have the id 0 too, and `self_generated` tells them apart"
+					},
+					"self_generated": {
+						"type": "boolean",
+						"description": "true for an address that a host registered with odhcpd (RFC 9686, flag `self-generated`), which odhcpd did not assign, as LuCI marks it. false for a lease (v6 entries only)"
 					},
 					"interface": {
 						"type": "string",
@@ -38235,7 +38239,7 @@
 							"active_leases_v6_iface": {
 								"type": "integer",
 								"minimum": 0,
-								"description": "IPv6 leases issued on this section's interface"
+								"description": "IPv6 leases that odhcpd assigned on this section's interface, a lease of several addresses or prefixes once. An address that a host registered with odhcpd (RFC 9686) does not count"
 							}
 						},
 						"readOnly": true
@@ -38921,6 +38925,13 @@
 						"default": false,
 						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section. For any other value or no option, odhcpd of OpenWrt main takes false at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the value that it has, which is false after a start. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd does not serve, or on OpenWrt 25.12 serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd of OpenWrt main then takes false at the reload, while odhcpd of OpenWrt 25.12 keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
 					},
+					"leasedir": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Directory where odhcpd of OpenWrt main writes the lease file `odhcpd.leases.<interface>` of each interface that it serves as `server`, since 2026-12-05. odhcpd makes the directory, rewrites a file at each lease change, and moves the files at a reload when the directory changes. With no option, odhcpd writes no lease file. The upgrade sets `/tmp/odhcpd/leases` in the section named `odhcpd` when it has none, and so does a new config. When odhcpd runs in its jail as the user `odhcpd`, the init script gives the directory to odhcpd only for an absolute path whose directories are root's, and logs an error for another one, where odhcpd cannot write. LuCI offers the field as `Lease directory`. odhcpd of OpenWrt 25.12 ignores it and writes `leasefile`"
+					},
 					"leasefile": {
 						"type": [
 							"string",
@@ -38968,6 +38979,13 @@
 						"default": false,
 						"description": "Use odhcpd as the DHCPv4 server in place of dnsmasq. A read gives true only for `1` in the section named `odhcpd`, as dnsmasq.init reads it: dnsmasq stops serving DHCPv4 for a number above 0 there, while odhcpd is installed, unless odhcpd is disabled and dnsmasq has DHCPv6 support. odhcpd takes `1` and `true` from any `config odhcpd` section. For any other value or no option, odhcpd of OpenWrt main takes false at each reload since 2026-12-05, and odhcpd of OpenWrt 25.12 keeps the value that it has, which is false after a start. So a stored `true` reads false while odhcpd and dnsmasq both serve DHCPv4, and a stored `2` reads false while dnsmasq stops and odhcpd does not serve, or on OpenWrt 25.12 serves only if it did before. A write of true stores `1` and a write of false stores `0`, also when the read already gives that value, so a write that sends the field makes both daemons agree. null removes the option, and odhcpd of OpenWrt main then takes false at the reload, while odhcpd of OpenWrt 25.12 keeps its value until it restarts. In a section that is not named `odhcpd`, a read gives false, and a write of true stores `1` and still reads false. LuCI shows any value other than `1` unchecked, and removes the option when it saves the form."
 					},
+					"leasedir": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Directory where odhcpd of OpenWrt main writes the lease file `odhcpd.leases.<interface>` of each interface that it serves as `server`, since 2026-12-05. odhcpd makes the directory, rewrites a file at each lease change, and moves the files at a reload when the directory changes. With no option, odhcpd writes no lease file. The upgrade sets `/tmp/odhcpd/leases` in the section named `odhcpd` when it has none, and so does a new config. When odhcpd runs in its jail as the user `odhcpd`, the init script gives the directory to odhcpd only for an absolute path whose directories are root's, and logs an error for another one, where odhcpd cannot write. LuCI offers the field as `Lease directory`. odhcpd of OpenWrt 25.12 ignores it and writes `leasefile`"
+					},
 					"leasefile": {
 						"type": [
 							"string",
@@ -39004,6 +39022,12 @@
 					"maindhcp": {
 						"type": [
 							"boolean",
+							"null"
+						]
+					},
+					"leasedir": {
+						"type": [
+							"string",
 							"null"
 						]
 					},
