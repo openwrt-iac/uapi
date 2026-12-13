@@ -282,6 +282,22 @@ The open defects that the lock-state audit found are under Open findings in
   one is deleted. A client that stored such a name and wrote or deleted through
   it reached another section with a 2xx. `adopt` is how a client gets a name
   that holds, and `managed` is how it knows that it needs one.
+- **An effective value of `dhcp/odhcpd` over several `config odhcpd` sections**
+  ([#520](https://github.com/openwrt-iac/uapi/issues/520), decided in
+  [#521](https://github.com/openwrt-iac/uapi/pull/521)). The readers of these
+  sections do not agree. odhcpd and its init script read each section in order,
+  and a value of a later section that odhcpd can convert overrides an earlier
+  one. dnsmasq.init reads `maindhcp` of the section named `odhcpd`, and unbound
+  of OpenWrt 25.12 reads `leasefile` of `@odhcpd[0]`. A read that merges the
+  sections must copy the rule of each reader and the converter of uci. A first
+  version of #521 merged them, and its review found wrong reads and refusals of
+  writes that took effect. uapi reads and writes the first section, as LuCI's
+  first form does, and the validation sweep lists each field that a later
+  section sets. A read does not report it in `runtime`, because odhcpd gives no
+  ubus call for the config that it uses, and the value of a later section is
+  what uci holds, which the sweep reports. A collection with one item for each
+  section, as LuCI shows them, is a breaking change, for a config that is not
+  the stock one.
 - **Localization of error `message` strings.** English-only; codes are
   stable and translatable client-side.
 - **Async/parallel ubus.** `conn.call()` only, by design (see

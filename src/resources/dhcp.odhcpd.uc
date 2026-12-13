@@ -2,6 +2,16 @@ let values = require('values');
 let strict_bool = values.strict_bool;
 let as_int = values.as_int;
 
+// uci's blob converter hands odhcpd only what it can convert, and no list: a bool of 1, true, 0 or
+// false, an int32 through strtol, and any text.
+const ODHCPD_TAKES = {
+	maindhcp:     (v) => values.platform_bool(v, null) != null,
+	leasefile:    (v) => type(v) == "string",
+	leasetrigger: (v) => type(v) == "string",
+	loglevel:     values.blob_takes_int,
+};
+const ONLY_25_12 = { leasefile: true, leasetrigger: true };
+
 function fromUci(section) {
 	return {
 		id: section['.name'],
@@ -25,6 +35,20 @@ function toUci(json) {
 	return out;
 }
 
+function later_sections(section, conn) {
+	let errs = [];
+	conn.uci_foreach("dhcp", "odhcpd", function(s) {
+		if (s['.name'] == section['.name']) return;
+		for (let k, takes in ODHCPD_TAKES)
+			if (s[k] != null && takes(s[k]))
+				push(errs, { field: k, code: "conflict",
+				             message: sprintf("the later config odhcpd section %s sets %s, and odhcpd%s uses that value in place of the one of this section%s",
+				                              s['.name'], k, ONLY_25_12[k] ? " of OpenWrt 25.12" : "",
+				                              ONLY_25_12[k] ? ". odhcpd of OpenWrt main ignores the option" : "") });
+	});
+	return errs;
+}
+
 function validate(json) {
 	let errs = [];
 
@@ -38,6 +62,11 @@ return {
 	// OpenWrt 25.12 makes the directory of leasefile when it takes records from odhcpd.
 	reload_if_running: ["odhcpd", "dnsmasq", "unbound"],
 	rewrite_when_named: { maindhcp: "maindhcp" },
+	// odhcpd (config.c, set_config()) and its init script of OpenWrt main read every odhcpd section in
+	// order, while dnsmasq.init reads maindhcp of the section named odhcpd and unbound of OpenWrt
+	// 25.12 reads leasefile of @odhcpd[0]. uapi models the first section, as LuCI's first form does.
+	openapi_description: "uapi reads and writes the first `config odhcpd` section. unbound of OpenWrt 25.12 reads this section, and dnsmasq.init reads it when it is named `odhcpd`, as in the stock config. odhcpd reads each `config odhcpd` section in order, and a value of a later section that it can convert overrides this one. A write of such a field answers 2xx, and odhcpd keeps the value of the later section. `GET /uapi/diagnostics?validate=1` lists each field that a later section sets.",
+	sweep_errors: later_sections,
 	fromUci: fromUci,
 	toUci: toUci,
 	validate: validate,

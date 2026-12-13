@@ -157,7 +157,8 @@ whether dnsmasq runs is unknown`.
 
 ## Field-level codes
 
-In `errors[].code` (only inside `422 validation_failed`):
+In `errors[].code` of `422 validation_failed` and of the validation sweep in
+`GET /uapi/diagnostics?validate=1`:
 
 | `code`           | Meaning                                                       |
 |------------------|---------------------------------------------------------------|
@@ -169,6 +170,10 @@ In `errors[].code` (only inside `422 validation_failed`):
 | `conflict`       | References a missing or incompatible resource, two fields naming one option disagree, or the field does not apply given another field, for example `hostname` on a static interface |
 | `read_only`      | Field is computed/runtime and can't be set. In `/raw/`, a `.type` or `id` that differs from the section |
 | `unknown_field`  | No such field on this resource. `id`, `managed` and `runtime` are tolerated at the top level so a read-modify-write cycle can send the response back unchanged |
+
+Two `conflict` errors appear only in the sweep, because a write does not judge
+them: a `network/wireguard_peers` peer that keeps its interface down, and a
+`dhcp/odhcpd` field that a later `config odhcpd` section sets.
 
 Two more appear only inside `invalid_sections` in `GET
 /uapi/diagnostics?validate=1`, never in a request rejection, because they
