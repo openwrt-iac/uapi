@@ -656,17 +656,19 @@ function build_crud_paths(ep) {
 
 function build_singleton_paths(ep) {
 	let schema_ref = response_name(ep);
+	let note = load_resource(ep.file).openapi_description;
+	note = (note != null) ? "\n\n" + note : "";
 	return {
 		[ep.path]: {
 			"get":   { "summary": sprintf("Get the %s singleton", ep.domain),
 			           "parameters": [Q_IF_NONE_MATCH],
-			           "description": "Conditional GET via If-None-Match (or ?if_none_match=).",
+			           "description": "Conditional GET via If-None-Match (or ?if_none_match=)." + note,
 			           "responses": responses("get", {
 			             "200": make_response(200, "OK", schema_ref),
 			             "304": { "description": "If-None-Match matched current ETag" },
 			           }, ETAG) },
 			"patch": { "summary": sprintf("Update the %s singleton", ep.domain),
-			           "description": "Merge-patch by default; `application/json-patch+json` selects RFC 6902 ops.",
+			           "description": "Merge-patch by default; `application/json-patch+json` selects RFC 6902 ops." + note,
 			           "parameters": [Q_IF_MATCH, Q_IF_NONE_MATCH],
 			           // The Patch, as on a CRUD resource. A singleton has no POST or PUT, so no
 			           // operation references its Request, which stays for a client that names it.
@@ -1091,7 +1093,7 @@ function build_paths() {
 	paths["/uapi/diagnostics"] = {
 		"get": {
 			"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 			"parameters": [
 				{ "name": "validate", "in": "query", "required": false,
 				  "schema": { "type": "string", "enum": ["1"] },
@@ -1544,7 +1546,7 @@ function build_schemas() {
 				// The three sweep fields appear together, and only with ?validate=1.
 				"invalid_sections": {
 					"type": "array",
-					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error. Present only with ?validate=1.",
+					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. Present only with ?validate=1.",
 					"items": {
 						"type": "object",
 						"required": ["resource", "id", "managed", "errors"],
