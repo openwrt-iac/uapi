@@ -37,6 +37,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The validation sweep lists each field of `dhcp/odhcpd` that a later `config
+  odhcpd` section sets.** odhcpd reads each section in order, and a value of a
+  later section that it can convert overrides the first one, which uapi reads
+  and writes, as LuCI's first form does and as unbound of OpenWrt 25.12 reads
+  it. A read or a write of such a field gave no sign that odhcpd used another
+  value. The spec of the GET and the PATCH of `/dhcp/odhcpd` says so too. (#520)
+  (#521)
 - **An install or an upgrade clears the runtime state of uapi while uhttpd is
   stopped.** The `postinst` restarted uhttpd and then removed the directories
   under `/var/run/uapi-*`, such as the idempotency cache and the rate-limit

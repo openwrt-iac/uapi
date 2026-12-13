@@ -13437,7 +13437,7 @@
 						"$ref": "#/components/parameters/RequestId"
 					}
 				],
-				"description": "Conditional GET via If-None-Match (or ?if_none_match=).",
+				"description": "Conditional GET via If-None-Match (or ?if_none_match=).\n\nuapi reads and writes the first `config odhcpd` section. unbound of OpenWrt 25.12 reads this section, and dnsmasq.init reads it when it is named `odhcpd`, as in the stock config. odhcpd reads each `config odhcpd` section in order, and a value of a later section that it can convert overrides this one. A write of such a field answers 2xx, and odhcpd keeps the value of the later section. `GET /uapi/diagnostics?validate=1` lists each field that a later section sets.",
 				"responses": {
 					"200": {
 						"description": "OK",
@@ -13496,7 +13496,7 @@
 			},
 			"patch": {
 				"summary": "Update the dhcp singleton",
-				"description": "Merge-patch by default; `application/json-patch+json` selects RFC 6902 ops.",
+				"description": "Merge-patch by default; `application/json-patch+json` selects RFC 6902 ops.\n\nuapi reads and writes the first `config odhcpd` section. unbound of OpenWrt 25.12 reads this section, and dnsmasq.init reads it when it is named `odhcpd`, as in the stock config. odhcpd reads each `config odhcpd` section in order, and a value of a later section that it can convert overrides this one. A write of such a field answers 2xx, and odhcpd keeps the value of the later section. `GET /uapi/diagnostics?validate=1` lists each field that a later section sets.",
 				"parameters": [
 					{
 						"name": "if_match",
@@ -27137,7 +27137,7 @@
 		"/uapi/diagnostics": {
 			"get": {
 				"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 				"parameters": [
 					{
 						"name": "validate",
@@ -28387,7 +28387,7 @@
 					},
 					"invalid_sections": {
 						"type": "array",
-						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error. Present only with ?validate=1.",
+						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. Present only with ?validate=1.",
 						"items": {
 							"type": "object",
 							"required": [

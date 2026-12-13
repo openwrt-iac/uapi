@@ -1340,6 +1340,8 @@ function make_singleton(resource, opts) {
 			view = resource.fromUci(s, conn);
 			errs = _validate_with_schema(resource, view, carry_write_only(resource, view, s),
 			                             conn, id, {});
+			if (resource.sweep_errors != null)
+				errs = [ ...errs, ...resource.sweep_errors(s, conn) ];
 		} catch (e) {
 			errs = [ { field: "", code: "unreadable", message: errors.exception_text(e) } ];
 		}

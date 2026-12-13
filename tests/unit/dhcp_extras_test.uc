@@ -230,6 +230,38 @@ t.describe('dhcp.odhcpd contract', () => {
 		t.assert_equal(h.patch(conn, ctx, { maindhcp: null }).status, 200);
 		t.assert_false(exists(conn._state.uci.dhcp.odhcpd, 'maindhcp'));
 	});
+
+	// odhcpd applies each odhcpd section in order, while unbound of OpenWrt 25.12 reads the first one,
+	// which uapi models (#520).
+	t.it('reads and writes the first section, and the sweep lists each field that a later section sets', () => {
+		let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+		let h = handler.make_singleton(odhcpd, { tx });
+		let ctx = { request_id: "01hx0000000000000000000000" };
+		let later = { '.type': 'odhcpd', '.anonymous': true, hostsdir: '/tmp/hosts' };
+		for (let k in keys(odhcpd.schema_properties)) later[k] = '1';
+		let conn = ubus.stub({ uci: { dhcp: {
+			odhcpd: { '.type': 'odhcpd', '.anonymous': false, maindhcp: '0', loglevel: '4' },
+			cfg02a1b2: later,
+		} } });
+		t.assert_deep_equal(map(h.sweep(conn), (e) => [ e.id, sort(map(e.errors, (x) => x.field)) ]),
+		                    [ [ 'odhcpd', sort(keys(odhcpd.schema_properties)) ] ]);
+		let notes = map(h.sweep(conn)[0].errors, (x) => [ x.field, index(x.message, 'cfg02a1b2') >= 0,
+		                                                 index(x.message, 'odhcpd of OpenWrt 25.12 uses') >= 0 &&
+		                                                 index(x.message, 'odhcpd of OpenWrt main ignores') >= 0 ]);
+		t.assert_deep_equal(notes, [ [ 'maindhcp', true, false ], [ 'leasefile', true, true ],
+		                             [ 'leasetrigger', true, true ], [ 'loglevel', true, false ] ]);
+		conn._state.uci.dhcp.cfg02a1b2 = { '.type': 'odhcpd', '.anonymous': true, maindhcp: 'yes',
+		                                   loglevel: '7 ', leasefile: [ '/tmp/a', '/tmp/b' ] };
+		t.assert_deep_equal(h.sweep(conn), []);
+		conn._state.uci.dhcp.cfg02a1b2 = { '.type': 'odhcpd', '.anonymous': true, maindhcp: 'false', loglevel: '' };
+		t.assert_deep_equal(map(h.sweep(conn)[0].errors, (x) => x.field), [ 'maindhcp', 'loglevel' ]);
+		conn._state.uci.dhcp.cfg02a1b2 = later;
+		t.assert_equal(h.get(conn, ctx).body.loglevel, 4);
+		t.assert_equal(h.patch(conn, ctx, { loglevel: 5 }).status, 200);
+		t.assert_deep_equal([ conn._state.uci.dhcp.odhcpd.loglevel, conn._state.uci.dhcp.cfg02a1b2.loglevel ], [ '5', '1' ]);
+		delete conn._state.uci.dhcp.cfg02a1b2;
+		t.assert_deep_equal(h.sweep(conn), []);
+	});
 });
 
 // LuCI writes `list domain`, which the read answered as an array where the schema declares a

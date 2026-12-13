@@ -63,13 +63,14 @@ return {
     merge_for_patch: function(existing_json, body) { ... },  // nested-object merge
     validate_remove: function(json, conn) { ... return []; },  // judges a DELETE over the read view of the section, after the If-Match check. An error answers 422 validation_failed and nothing is deleted. Only uhttpd/instances declares it, to keep uapi's mount on `main`.
     read_runtime:    function(section, conn) { ... },  // a runtime that a GET reads and a write does not. See "Runtime that only a GET reads" below.
-    sweep_errors:    function(section, conn) { ... return []; },  // errors that only the validation sweep lists, after the others, for a state of the section that a write does not judge. Only network/wireguard_peers declares it, for a peer that keeps its interface down.
+    sweep_errors:    function(section, conn) { ... return []; },  // errors that only the validation sweep lists, after the others, for a state of the section that a write does not judge. network/wireguard_peers declares it for a peer that keeps its interface down, and dhcp/odhcpd for a field that a later config odhcpd section sets.
     type_predicate:  function(t) { ... },  // dynamic-type resources (e.g. wireguard_<iface>)
     create_type:     function(body) { ... },
     id_prefix: "x",                    // single char for generated IDs (defaults to type[0])
     id_for_create:   function(body) { ... return null; },  // runs only when body.id is unset; return a proto-specific name (e.g. wireguard's wg_<rand> short fallback) or null to fall through to ULID
     create_if_missing: true,           // singletons only; opt-in. PATCH creates the uci section if absent instead of returning 404. See "Singletons that may be wiped" below.
     singleton_section_name: "main",    // singletons only; default "main". Override only when the underlying uci convention names the section differently.
+    openapi_description: "...",        // singletons only; optional. Text that the spec adds to the descriptions of the GET and the PATCH, for a rule of the whole resource that no field description holds. Only dhcp/odhcpd declares it, for the config odhcpd sections after the first one.
     unique_field: "name",              // optional. Value of this field must be unique among same-type sections in this package. See "Cross-section reference fields" below.
     rewrite_when_named: { "<field>": "<option>" }, // optional. Options that a PATCH writes whenever the request names their field, even when uci holds another spelling or form of the value that the read gives. For an option that two daemons read differently, such as `maindhcp` of dhcp/odhcpd, so that a write makes them agree. A function of the section after the write and of the section that uci holds that returns the map limits it, as network/interfaces rewrites the list form of `ipaddr` only on a proto that uapi does not model.
     clear_on_switch: { "<field>": [ "<field>", ... ] }, // optional. A PATCH or PUT that changes the key field, against the read of the section that uci holds, sets each listed field to null unless the request sends it with a value, so carry_write_only does not put a secret back. toUci must write a clear (`[]`) for such a null, because a PATCH deletes only what the read of the old value shows. Only network/interfaces declares it, as `{ proto: [ "username", "password" ] }`: each proto sends the login to another party.
@@ -378,9 +379,10 @@ value too, as LuCI refuses to save a form while one of its fields fails. The
 schema check, `validate()` and `validate_new()` all judge that whole section,
 for a PATCH of either kind as for a PUT. So a stored value that breaks a rule
 blocks every write of the section until a write replaces it or the change goes
-through `/raw`. A DELETE does not validate. The sweep behind
-`GET /uapi/diagnostics?validate=1` runs the same checks over each stored
-section, so each error that it lists blocks a write.
+through `/raw`. A DELETE does not validate. The sweep behind `GET
+/uapi/diagnostics?validate=1` runs the same checks over each stored section, so
+each error that it lists blocks a write, except for an error of `sweep_errors`,
+which only the sweep lists.
 
 Put a rule on a value that a daemon reads or misreads in
 `validate_new(json, conn)`, which returns errors with a `live` flag: `false`
