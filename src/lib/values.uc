@@ -251,12 +251,18 @@ function as_int(v) {
 	return null;
 }
 
-// uci's blob.c hands netifd an INT32 option through strtol(v, &end, 0) and drops the option
-// when anything is left over: `0x10` is 16, `010` is 8, and `16 ` is nothing at all. blob.c
-// takes "" as 0 and truncates a value past int32 differently on 32- and 64-bit targets, so both
-// read null here.
+// uci's blob.c hands a daemon an INT32 option through strtol(v, &end, 0) and drops the option
+// when anything is left over: `0x10` is 16, `010` is 8, and `16 ` is nothing at all. It takes ""
+// as 0.
+function blob_takes_int(v) {
+	return type(v) == "string" &&
+		(v == "" || match(v, /^[[:space:]]*[+-]?(0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)$/) != null);
+}
+
+// blob.c truncates a value past int32 differently on 32- and 64-bit targets, so it reads null here,
+// and so does "".
 function netifd_int(v) {
-	if (type(v) != "string" || !match(v, /^[[:space:]]*[+-]?(0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)$/))
+	if (v == "" || !blob_takes_int(v))
 		return null;
 	let n = int(v, 0);
 	return (n < -2147483648 || n > 2147483647) ? null : n;
@@ -812,7 +818,7 @@ function fw_family(v) {
 return {
 	normalize_bool, platform_bool,
 	shell_bool,
-	strict_bool, as_list, as_list_or_null, as_word_list_or_null, config_get_words, as_int, netifd_int,
+	strict_bool, as_list, as_list_or_null, as_word_list_or_null, config_get_words, as_int, blob_takes_int, netifd_int,
 	netifd_string, rt_table_id, config_get, ucode_int,
 	whole_match, has_control_chars, unstorable_text_path, json_has_nul, dnsmasq_value_problem, dnsmasq_option_problem,
 	DNSMASQ_TEXT_RE, DNSMASQ_OPTION_RE, DNSMASQ_WORDS_RE,

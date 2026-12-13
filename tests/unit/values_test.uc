@@ -274,6 +274,17 @@ t.describe('values.config_get_words', () => {
 	});
 });
 
+t.describe('values.blob_takes_int', () => {
+	t.it('takes what strtol with base 0 reads to its end, and ""', () => {
+		for (let s in [ '0x10', '010', ' \t+7', '-0x10', '99999999999', '' ])
+			t.assert_true(v.blob_takes_int(s), s);
+		for (let s in [ '16 ', '08', '0x', '1e3', 'info', ' ' ])
+			t.assert_false(v.blob_takes_int(s), s);
+		t.assert_false(v.blob_takes_int(null));
+		t.assert_false(v.blob_takes_int([ '16' ]));
+	});
+});
+
 t.describe('values.netifd_int', () => {
 	t.it('reads hex, octal and decimal as strtol with base 0 does', () => {
 		t.assert_equal(v.netifd_int('0x10'), 16);

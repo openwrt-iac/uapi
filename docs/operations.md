@@ -500,13 +500,17 @@ that a killed request left half done, and the last 20 error envelopes. Scope:
 }
 ```
 
-### Finding sections a write would reject (`?validate=1`)
+### Finding sections that hold an error (`?validate=1`)
 
 `GET /api/v4/uapi/diagnostics?validate=1` adds a validation sweep: every section
 of every resource the token may read is run through the same checks as a write,
 and each section that holds an error is reported with the reason. Each write of
 such a section answers `422` until it fixes each error, or the change goes
-through `/raw`. A `validate` other than `1` answers 400 `bad_request`.
+through `/raw`. Two errors are the exception, because a write does not judge
+them and only the sweep lists them: a `network/wireguard_peers` peer that keeps
+its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd`
+section sets. A write answers 2xx for those. A `validate` other than `1` answers
+400 `bad_request`.
 
 ```json
 {
