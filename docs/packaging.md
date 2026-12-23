@@ -245,23 +245,13 @@ such as the reply that the idempotency cache keeps for a retry. A request of the
 previous version still in flight at the stop can write one again, and that one
 stays until a reboot.
 
-One second after the start, `postinst` asks procd whether every uhttpd
-instance runs. A uhttpd that cannot load a plugin exits within that second. When
-one does not run, `postinst` prints that neither uapi nor LuCI answers, and the
-commands that align `uhttpd` and its `uhttpd-mod-*` on the feed (see
-`docs/installation.md`, Align the uhttpd packages first), which is the cause on
-an image whose feed was rebuilt after it. It reports and does not
-upgrade them itself. The install still ends with status 0, because the package
-files are in place.
-
 LuCI and `POST /packages/installed` run apk under uhttpd. When uhttpd stops,
 procd kills every process of its cgroup, so apk and the `postinst` ended before
 the start, and uhttpd stayed down. A `postinst` in that cgroup now leaves the
-rest to a background process in the root cgroup. It looks every 2 s, which
-leaves the time for the answer to the browser, and starts once no apk runs. It
-holds the lock of apk until uhttpd runs again, so an apk that starts meanwhile
-fails on the lock and changes nothing. The report of a uhttpd that does not run
-goes to syslog there. The `prerm` does the same with its reload.
+rest to a background process in the root cgroup. It waits until no apk runs,
+and 2 s more, which leaves the time for the answer to the browser. The `prerm`
+does the same with its reload. openwrt/openwrt#26470 makes a `restart` from
+inside a service work, but it saves only the init script: apk would still die.
 
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for

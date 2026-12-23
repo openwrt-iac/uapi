@@ -6,6 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Removed
+
+- **The install no longer checks that uhttpd runs after its restart**, and
+  prints no message when it does not. `docs/installation.md` has the check and
+  the commands that align the uhttpd packages. (#529)
+
+### Fixed
+
+- **LuCI and `POST /packages/installed` have 2 s to answer before uhttpd
+  restarts**, after an install, an upgrade or a removal of uapi. The restart
+  came between 0 and 2 s after the end of apk, so it could cut off the answer
+  to an operation that had succeeded. (#529)
+
 ## [4.1.2] - 2026-12-23
 
 With dnsmasq 2.93-r26 or later, on OpenWrt main since 2026-12-22, a `dhcp` write
