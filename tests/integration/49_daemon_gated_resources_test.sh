@@ -21,10 +21,16 @@ echo "--- lldpd/config: lldp_description carries a string to the daemon ---"
 # boolean produced: lldpd reads it with config_get and emits it verbatim, so the only
 # reachable values were "0" and "1" and the field could never express a description.
 DESC="uapi integration probe"
-code=$(curl -sS -o /tmp/lldpd_patch.json -w '%{http_code}' -X PATCH -H "$ADMIN" \
+code=$(curl -sS -D /tmp/lldpd_patch.h -o /tmp/lldpd_patch.json -w '%{http_code}' -X PATCH -H "$ADMIN" \
 	-H 'Content-Type: application/json' \
 	-d "{\"lldp_description\":\"$DESC\"}" "$URL/lldpd/config")
 [ "$code" = "200" ] || fail "lldp_description PATCH returned $code: $(cat /tmp/lldpd_patch.json)"
+# A CI run had the reload of lldpd.init blocked before it wrote the file, and the write answered 200 after 20 s.
+if grep -i '^x-reload-status: unverified' /tmp/lldpd_patch.h; then
+	$SSH 'for p in $(pidof lldpd lldpcli); do echo "$p $(tr "\0" " " </proc/$p/cmdline) $(cat /proc/$p/wchan) $(grep State /proc/$p/status)"; done
+		ls -l /var/run/lldpd.socket; logread | grep -i lldp | tail -20'
+	fail "the reload of lldpd did not end"
+fi
 
 got=$(jq -r '.lldp_description' /tmp/lldpd_patch.json)
 [ "$got" = "$DESC" ] || fail "response echoed lldp_description as '$got', want '$DESC'"
