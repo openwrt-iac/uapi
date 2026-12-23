@@ -84,37 +84,17 @@ enabled=0
 # The purge removes only directories that root owns. uapi recreates them on
 # the next request.
 find /var/run/uapi-* /tmp/uapi-* -maxdepth 0 -type d -user 0 -exec rm -rf {} \; 2>/dev/null
-[ "$$enabled" = 1 ] || return 0
-/etc/init.d/uhttpd start >/dev/null 2>&1
-# uhttpd exits within a second when it cannot load a plugin. apk can install a
-# uhttpd-mod-ucode from a feed that was built after the uhttpd of the image.
-sleep 1
-running=$$(ubus call service list '{"name":"uhttpd"}' 2>/dev/null | \
-	jsonfilter -e '@.uhttpd.instances.*.running' 2>/dev/null)
-if [ -z "$$running" ] || echo "$$running" | grep -qx false; then
-	cat <<EOF
-
-uapi: uhttpd is not running after its restart, so neither uapi nor LuCI answers.
-  The usual cause is a uhttpd and a uhttpd-mod-* of different builds:
-    apk list -I 'uhttpd*'
-  Align them on the feed, then restart uhttpd:
-    apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
-    /etc/init.d/uhttpd restart
-  The error of uhttpd is in: logread -e uhttpd
-
-EOF
-fi
+[ "$$enabled" = 1 ] && /etc/init.d/uhttpd start >/dev/null 2>&1
 }
 # LuCI and uapi run apk under uhttpd. When uhttpd stops, procd kills every
 # process of its cgroup: apk, and this script before it starts uhttpd again.
-# So leave the cgroup, and wait for apk to end and for its caller to answer.
-# The caller can run apk again, so the restart holds the lock of apk.
+# So leave the cgroup, wait for apk to end, and give its caller 2 s to answer.
+# https://github.com/openwrt/openwrt/pull/26470 saves the init script only.
 if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
 	(
 		echo 0 > /sys/fs/cgroup/cgroup.procs
-		exec 9>>/lib/apk/db/lock
-		until sleep 2; ! pidof apk && flock -n 9; do :; done
-		restart_uhttpd | logger -t uapi -p daemon.err
+		until ! pidof apk && sleep 2 && ! pidof apk; do sleep 1; done
+		restart_uhttpd
 	) </dev/null >/dev/null 2>&1 &
 else
 	restart_uhttpd
@@ -139,8 +119,7 @@ uci -q commit uhttpd
 if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
 	(
 		echo 0 > /sys/fs/cgroup/cgroup.procs
-		exec 9>>/lib/apk/db/lock
-		until sleep 2; ! pidof apk && flock -n 9; do :; done
+		until ! pidof apk && sleep 2 && ! pidof apk; do sleep 1; done
 		/etc/init.d/uhttpd reload
 	) </dev/null >/dev/null 2>&1 &
 else

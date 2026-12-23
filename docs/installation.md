@@ -43,8 +43,15 @@ apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
 ```
 
 `apk upgrade` skips a name that is not installed, so the line fits any router.
-When uhttpd does not run after the install, the post-install hook says so and
-prints these commands.
+When neither uapi nor LuCI answers after the install, look at uhttpd over SSH:
+
+```sh
+/etc/init.d/uhttpd status
+logread -e uhttpd
+```
+
+If it does not run, run the two `apk` commands above, then
+`/etc/init.d/uhttpd restart`.
 
 ## Install from the OpenWrt feed
 
@@ -80,9 +87,8 @@ The install then:
 1. Runs `/etc/uci-defaults/99-uapi`, which adds `list ucode_prefix
    '/api/v4=/usr/share/uapi/main.uc'` to `uhttpd.main`, and deletes it.
 2. Stops uhttpd, clears the runtime state of uapi, and starts uhttpd, so that
-   it loads the new code. When uhttpd does not run after the start, it prints
-   the commands of Align the uhttpd packages first. When LuCI runs the install,
-   this step comes a few seconds after apk ends, and the commands go to syslog.
+   it loads the new code. When LuCI runs the install, this step comes a few
+   seconds after apk ends.
 
 The stop and the start run only when uhttpd is enabled, because on OpenWrt a
 start also starts a disabled uhttpd, and an operator disables it when another
