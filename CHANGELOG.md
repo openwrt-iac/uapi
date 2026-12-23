@@ -6,6 +6,19 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.2] - 2026-12-23
+
+With dnsmasq 2.93-r26 or later, on OpenWrt main since 2026-12-22, a `dhcp` write
+could answer 200 for a `dhcp_option` that dnsmasq refuses, and the router then
+lost DNS and DHCP. The write answers 500 and restores the config again. An
+install, an upgrade or a removal of uapi from LuCI no longer leaves uhttpd down.
+The package now installs the token store as a conffile. Upgrade every 4.x
+install.
+
+With dnsmasq 2.93-r18 to r23, a `dhcp` write that changes the config of dnsmasq
+answers `500 reload_failed_unrecovered` on every uapi 4.x, because the reload of
+dnsmasq.init exits 1. Upgrade dnsmasq to 2.93-r24 or later.
+
 ### Changed
 
 - **The README and `docs/installation.md` install uapi from the packages feed of
