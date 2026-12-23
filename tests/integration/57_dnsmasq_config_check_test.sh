@@ -47,6 +47,21 @@ fresh_dnsmasq() {
 	dnsmasq_running || fail "dnsmasq is not running after a start"
 }
 
+# The first start or reload that finds a DHCP section leaves it out of the config, options included,
+# and probes its device for another DHCP server in the background for up to 3 s. The result brings
+# a reload that writes the section. A stop forgets the result.
+RANGE="dhcp-range=set:tdhcp,10.99.0.100,10.99.0.149,255.255.255.0,12h"
+wait_range() {
+	n=0
+	until dnsmasq_render | grep -qF -- "$RANGE"; do
+		n=$((n + 1))
+		[ $n -lt 15 ] || break
+		sleep 1
+	done
+	assert_dnsmasq_emits "$RANGE"
+	dnsmasq_running || fail "dnsmasq is not running after the reload of the DHCP probe"
+}
+
 stored_options() {
 	$SSH "uci -q show dhcp.tdhcp.dhcp_option" || true
 }
@@ -75,7 +90,7 @@ echo "--- POST /dhcp/servers on tdhcp, then two options ---"
 r=$(call -X POST -H 'Content-Type: application/json' "$URL/dhcp/servers" \
 	-d '{"id":"tdhcp","interface":"tdhcp","dhcpv4":"server","start":100,"limit":50,"leasetime":"12h"}')
 [ "$(echo "$r" | tail -1)" = "200" ] || fail "POST expected 200: $r"
-assert_dnsmasq_emits "dhcp-range=set:tdhcp,10.99.0.100,10.99.0.149,255.255.255.0,12h"
+wait_range
 
 # dnsmasq reads an unset dhcpv4 as disabled.
 echo "--- an unset dhcpv4 serves nothing ---"
@@ -85,7 +100,7 @@ r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/servers/tdhcp" 
 assert_dnsmasq_omits "dhcp-range=set:tdhcp,"
 r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/servers/tdhcp" -d '{"dhcpv4":"server"}')
 [ "$(echo "$r" | tail -1)" = "200" ] || fail "PATCH dhcpv4 server expected 200: $r"
-assert_dnsmasq_emits "dhcp-range=set:tdhcp,10.99.0.100,10.99.0.149,255.255.255.0,12h"
+assert_dnsmasq_emits "$RANGE"
 
 r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/servers/tdhcp" \
 	-d '{"dhcp_option":["3,10.99.0.1","6,10.99.0.1"]}')
@@ -107,6 +122,7 @@ dnsmasq_running || fail "dnsmasq is not running after the refused write"
 
 echo "--- a value that the pattern takes and dnsmasq refuses answers 500 reload_failed_restored ---"
 fresh_dnsmasq
+wait_range
 $SSH 'printf "dhcp-option=tdhcp,3,not-an-address\n" > /tmp/uapi_dhcp_option.conf
       dnsmasq --test -C /tmp/uapi_dhcp_option.conf 2>&1; rm -f /tmp/uapi_dhcp_option.conf' \
 	| grep -q 'bad IP address' || fail "dnsmasq took 3,not-an-address, so the case below proves nothing"
