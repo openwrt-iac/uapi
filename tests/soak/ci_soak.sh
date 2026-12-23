@@ -11,7 +11,8 @@ UAPI_BASE="${UAPI_BASE:-http://127.0.0.1:8080}"
 SSH="${SSH:-tests/vm/ssh.sh}"
 
 $SSH 'uapi-token revoke ci_soak >/dev/null 2>&1' || true
-TOKEN=$($SSH 'uapi-token create --name ci_soak --scope "*:ro" 2>/dev/null' | head -1)
+# A VM with KVM answers more than the 100 requests per second of a token by default, and the rest gets 429.
+TOKEN=$($SSH 'uapi-token create --name ci_soak --scope "*:ro" --rate 100000 --burst 100000 2>/dev/null' | head -1)
 [ -n "$TOKEN" ] || { echo "FAIL: could not mint soak token"; exit 1; }
 
 tmpdir=$(mktemp -d)
@@ -47,7 +48,7 @@ while [ "$i" -lt "$PARALLEL" ]; do
 			for ep in $endpoints; do
 				code=$(curl -ks --max-time 10 -o /dev/null -w '%{http_code}' \
 					-H "Authorization: Bearer $TOKEN" "$UAPI_BASE$ep" || echo 000)
-				case "$code" in 2*) ok=$((ok+1)) ;; *) fail=$((fail+1)) ;; esac
+				case "$code" in 2*) ok=$((ok+1)) ;; *) fail=$((fail+1)); echo "$code $ep" >> "$tmpdir/failed" ;; esac
 			done
 		done
 		echo "$ok $fail" > "$tmpdir/w$i"
@@ -77,7 +78,7 @@ printf 'rss: first=%skB last=%skB growth=%dkB\n' "$first_rss" "$last_rss" "$rss_
 printf 'fd:  first=%s last=%s growth=%d\n'      "$first_fd"  "$last_fd"  "$fd_growth"
 
 exit_code=0
-[ "$total_fail" -eq 0 ]   || { echo "FAIL: $total_fail non-2xx responses"; exit_code=1; }
+[ "$total_fail" -eq 0 ]   || { echo "FAIL: $total_fail non-2xx responses"; sort "$tmpdir/failed" | uniq -c; exit_code=1; }
 [ "$rss_growth" -le 10240 ] || { echo "FAIL: RSS grew ${rss_growth}kB > 10MB threshold"; exit_code=1; }
 [ "$fd_growth" -le 5 ]    || { echo "FAIL: fd count grew $fd_growth > 5 threshold"; exit_code=1; }
 exit $exit_code
