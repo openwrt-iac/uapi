@@ -25,8 +25,8 @@ instances who want the API on another instance configure it manually.
 create` after install. Shipping a default would be a security hole.
 
 **Distribution.** The package ships on the project-owned OpenWrt feed at
-`openwrt-iac.github.io/feed/`. Submission to the official `packages` feed is
-open as openwrt/packages#30752, and is not a blocker.
+`openwrt-iac.github.io/feed/`, and since 2026-12-11 in the `packages` feed of
+OpenWrt main.
 
 **One package for both feeds.** `build/openwrt/uapi/` holds what `admin/uapi/`
 of openwrt/packages holds: the Makefile, `files/`, `test.sh` and
@@ -177,11 +177,12 @@ because reviews read its diffs.
 ```sh
 cd build/sdk
 ./scripts/feeds update -a
-./scripts/feeds install -a
 
 # The Makefile installs the token store and the hook from ./files beside it,
-# so link the package directory, and give the SDK the tarball.
+# so link the package directory, and give the SDK the tarball. Link it before
+# `feeds install`, or the SDK builds the uapi of openwrt/packages instead.
 ln -s ../../openwrt/uapi package/uapi
+./scripts/feeds install -a
 cp ../uapi-*.tar.gz dl/
 
 make defconfig
