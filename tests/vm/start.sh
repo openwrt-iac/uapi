@@ -19,6 +19,8 @@ fi
 KVM=""
 if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
 	KVM="-enable-kvm -cpu host"
+else
+	echo "No access to /dev/kvm: QEMU emulates the CPU, and every test is slower." >&2
 fi
 
 qemu-system-x86_64 \
