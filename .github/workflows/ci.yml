@@ -41,8 +41,7 @@ permissions:
 # with no logs retained, and hours were spent proving the branches were fine. These budgets
 # are roughly 2-3x the observed maxima (lint 0.5m, unit 1.5m), with extra room for a cold
 # SDK cache. The VM and SDK jobs run OpenWrt main, the only OpenWrt that 4.x supports.
-# Integration on its snapshot takes about 30m: every peer write restarts the
-# wireguard interface there, and the wireguard tests wait each restart out. Package
+# Integration on its snapshot takes about 11m with KVM, and took 26m without. Package
 # there takes about 60m on a cold cache: the snapshot SDK download alone took 27m,
 # and the build of the dependencies about 30m. A PR to main restores the SDK that the
 # last push to main cached.
@@ -118,7 +117,6 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    needs: [unit, lint]
     steps:
       - uses: actions/checkout@v7
 
