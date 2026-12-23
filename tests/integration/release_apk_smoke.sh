@@ -101,6 +101,36 @@ $SSH 'uapi-token create --name missing --scope "*:ro" >/dev/null 2>&1' || fail "
 $SSH 'test "$(find /etc/config/uapi -perm 600)" = /etc/config/uapi' || fail "uapi-token create made a store that is not mode 0600"
 $SSH 'mv /tmp/uapi.store /etc/config/uapi'
 
+# procd kills every process of the cgroup of uhttpd when uhttpd stops, so a script that restarts
+# uhttpd from there leaves it down, and apk dies before it writes its database.
+under_uhttpd() {
+	$SSH 'mkdir -p /www/cgi-bin && cat > /www/cgi-bin/smoke-apk && chmod +x /www/cgi-bin/smoke-apk' <<-CGI
+	#!/bin/sh
+	printf 'Content-Type: text/plain\r\n\r\n'
+	$1 >/tmp/smoke-apk.log 2>&1
+	echo "apk exit \$?"
+	CGI
+	was=$($SSH 'pgrep -o uhttpd')
+	reply=$(curl -sS -m 50 "${URL%/api/v4}/cgi-bin/smoke-apk" || true)
+	[ "$reply" = "apk exit 0" ] || { $SSH 'cat /tmp/smoke-apk.log'; fail "'$1' under uhttpd answered '$reply'"; }
+	for i in $(seq 1 20); do
+		now=$($SSH 'pgrep -o uhttpd' || true)
+		[ -n "$now" ] && [ "$now" != "$was" ] && break
+		sleep 1
+	done
+	[ -n "$now" ] && [ "$now" != "$was" ] || fail "uhttpd did not restart after '$1' under uhttpd"
+	sleep 1
+	$SSH 'rm -f /www/cgi-bin/smoke-apk /tmp/smoke-apk.log'
+}
+
+echo "--- a reinstall and a removal that uhttpd runs, as LuCI does, bring uhttpd back ---"
+under_uhttpd 'apk add --allow-untrusted --force-reinstall /tmp/uapi.apk'
+curl -sS -o /dev/null -w "%{http_code}" "$URL/healthz" | grep -q '^200$' || fail "healthz expected 200 after a reinstall under uhttpd"
+under_uhttpd 'apk del uapi'
+$SSH 'apk info -e uapi' >/dev/null && fail "apk still lists uapi after a removal under uhttpd" || true
+curl -sS -o /dev/null -w "%{http_code}" "$URL/healthz" | grep -q '^404$' || fail "healthz expected 404 after a removal under uhttpd"
+$SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
+
 echo "--- apk remove cleans up the uhttpd prefix ---"
 $SSH 'apk del uapi 2>&1 | tail -5'
 $SSH 'uci show uhttpd.main.ucode_prefix' 2>/dev/null | grep '/api/v4=' && fail "ucode_prefix still wired after removal" || true

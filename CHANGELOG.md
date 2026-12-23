@@ -50,7 +50,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   buckets. A request that came between the restart and the removal lost its
   state, and a retry with the same `Idempotency-Key` ran its write again. The
   `postinst` now stops uhttpd, removes the directories, and then starts
-  uhttpd. A disabled uhttpd stays stopped, as before. (#515)
+  uhttpd. A disabled uhttpd stays stopped, as before. It removes each directory
+  of root that matches `/var/run/uapi-*` or `/tmp/uapi-*`, so keep no copy of
+  the token store under such a name. (#515)
+- **An install, an upgrade or a removal of uapi from LuCI no longer leaves
+  uhttpd down.** LuCI runs apk under uhttpd, and procd kills each process of
+  uhttpd when uhttpd stops. The package scripts restart uhttpd, so apk and the
+  scripts ended in the middle, and the router had no LuCI and no API until a
+  start of uhttpd over SSH or a reboot. The restart now runs after apk ends, a
+  few seconds later. An install over SSH restarts uhttpd before apk ends, as
+  before. (#527)
 - **A `dhcp` write checks the DHCP section that dnsmasq.init writes late.** On
   OpenWrt main since 2026-12-22, dnsmasq.init probes a device for another DHCP
   server in the background, and writes the DHCP section of the device after

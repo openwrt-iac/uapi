@@ -81,7 +81,8 @@ The install then:
    '/api/v4=/usr/share/uapi/main.uc'` to `uhttpd.main`, and deletes it.
 2. Stops uhttpd, clears the runtime state of uapi, and starts uhttpd, so that
    it loads the new code. When uhttpd does not run after the start, it prints
-   the commands of Align the uhttpd packages first.
+   the commands of Align the uhttpd packages first. When LuCI runs the install,
+   this step comes a few seconds after apk ends, and the commands go to syslog.
 
 The stop and the start run only when uhttpd is enabled, because on OpenWrt a
 start also starts a disabled uhttpd, and an operator disables it when another

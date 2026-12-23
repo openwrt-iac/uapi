@@ -254,6 +254,13 @@ an image whose feed was rebuilt after it. It reports and does not
 upgrade them itself. The install still ends with status 0, because the package
 files are in place.
 
+LuCI and `POST /packages/installed` run apk under uhttpd. When uhttpd stops,
+procd kills every process of its cgroup, so apk and the `postinst` ended before
+the start, and uhttpd stayed down. A `postinst` in that cgroup now leaves the
+rest to a background process in the root cgroup, which waits for apk to end,
+and then 2 s for the answer to the browser. The report of a uhttpd that does
+not run goes to syslog there. The `prerm` does the same with its reload.
+
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for
 example because another web server uses its ports. That operator starts uhttpd
@@ -271,9 +278,11 @@ first token and the project feed.
 1. Removes each `ucode_prefix` entry of `uhttpd.main` that points at
    `/usr/share/uapi/main.uc`.
 2. Commits uhttpd.
-3. Reloads uhttpd, if it is enabled.
+3. Reloads uhttpd, if it is enabled. When uhttpd runs apk, the reload comes a
+   few seconds after the removal (see Post-install behavior), and a request to
+   `/api/v4` between them can answer 500.
 
-These three steps run BEFORE the handler file is deleted. Order matters: if the
+Steps 1 and 2 run BEFORE the handler file is deleted. Order matters: if the
 prefix entry survived past handler removal, uhttpd would dispatch `/api/v4/*` to
 a missing `main.uc` and every request would 500 until the operator manually
 fixed the uhttpd config. Reorder only with care.
