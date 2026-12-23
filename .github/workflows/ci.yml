@@ -140,8 +140,11 @@ jobs:
       - name: Setup VM image
         run: tests/vm/setup.sh
 
+      # The runner user is not in the group kvm, and without KVM QEMU emulates the CPU.
       - name: Start VM
-        run: tests/vm/start.sh
+        run: |
+          sudo chmod 0666 /dev/kvm
+          tests/vm/start.sh
 
       - name: Wait for VM SSH
         run: TIMEOUT=180 tests/vm/wait.sh
@@ -386,7 +389,9 @@ jobs:
 
       - name: Start VM
         if: env.BUILD == 'true'
-        run: tests/vm/start.sh
+        run: |
+          sudo chmod 0666 /dev/kvm
+          tests/vm/start.sh
 
       - name: Wait for VM SSH
         if: env.BUILD == 'true'
