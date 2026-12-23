@@ -352,6 +352,17 @@ ensure_wireguard() {
 	return 1
 }
 
+# The busybox applet, the only ip of an OpenWrt main image, ignores the proto filter and decodes no
+# tunnel. A download that the CDN cuts leaves the applet, and the tests then read wrong routes.
+ensure_iproute2() {
+	local n=0
+	until $SSH 'ip -V 2>&1 | grep -q iproute2'; do
+		[ $n -lt 3 ] || return 1
+		$SSH 'apk add ip-tiny 2>&1 | tail -2' || true
+		n=$((n + 1))
+	done
+}
+
 # Real handlers of protos that uapi does not model, a test handler that keeps the config netifd
 # hands it, so that a write is checked against what the handler receives, and the tools with which
 # test 62 reads a tunnel back from the kernel, since the ip of busybox decodes none. netifd scans
@@ -372,8 +383,8 @@ ensure_proto_handlers() {
 	netifd=$($SSH 'pidof netifd')
 	# ip-full decodes tunnels too, and apk refuses ip-tiny beside it.
 	$SSH 'apk add 6in4 gre ipip vxlan kmod-dummy ucode-mod-rtnl 2>&1 | tail -3
-		ip -V 2>&1 | grep -q iproute2 || apk add ip-tiny 2>&1 | tail -3
 		modprobe dummy' || return 1
+	ensure_iproute2 || return 1
 	push_file_to_vm tests/integration/lib/uapitest_proto.sh /lib/netifd/proto/uapitest.sh || return 1
 	$SSH 'chmod +x /lib/netifd/proto/uapitest.sh; (sleep 1; /etc/init.d/network restart) >/dev/null 2>&1 &' || true
 	# When only the test handler changed, the old netifd lists every handler already.
