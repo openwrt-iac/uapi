@@ -235,6 +235,7 @@ jobs:
 
       # The link comes before `feeds install`, which then skips the uapi of openwrt/packages. After
       # it, `make package/uapi/compile` builds that release in place of this tree.
+      # A restored cache can still hold the uapi of the feed, hence the rm.
       - name: Warm the build tree
         if: steps.sdkcache.outputs.cache-hit != 'true'
         run: |
@@ -242,6 +243,7 @@ jobs:
           ./scripts/feeds update -a || true
           ln -sfn ../../openwrt/uapi package/uapi
           ./scripts/feeds install -a || true
+          rm -f package/feeds/*/uapi
           mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
           make package/uapi/compile
@@ -333,6 +335,7 @@ jobs:
           ./scripts/feeds update -a || true
           ln -sfn ../../openwrt/uapi package/uapi
           ./scripts/feeds install -a || true
+          rm -f package/feeds/*/uapi
           mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
           make package/uapi/clean
@@ -574,6 +577,7 @@ jobs:
           ./scripts/feeds update -a || true
           ln -sfn ../../openwrt/uapi package/uapi
           ./scripts/feeds install -a || true
+          rm -f package/feeds/*/uapi
           mkdir -p dl && cp ../uapi-*.tar.gz dl/
           make defconfig
           make package/uapi/clean
