@@ -34,9 +34,7 @@ if ! ensure_wireguard; then
 	echo "[45_wgpeer] protos:   $($SSH 'ubus call network get_proto_handlers 2>/dev/null | grep -c wireguard')"
 	exit 1
 fi
-# The busybox applet, the only ip of an OpenWrt main image, ignores the proto filter that
-# static_routes below reads with.
-$SSH 'ip -V 2>&1 | grep -q iproute2 || apk add ip-tiny 2>&1 | tail -2'
+ensure_iproute2 || fail "no iproute2, which static_routes below needs"
 
 IFACE=wgpa
 IFACE2=wgpb
