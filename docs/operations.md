@@ -57,6 +57,14 @@ for an operator:
   cannot start with, such as a port that another daemon holds, still answers
   2xx. `--test` does not read the files of `addn-hosts` and `servers-file`. A
   `system` write reloads dnsmasq too, and runs no `--test`.
+- **A `dhcp` write waits up to 6 s for the DHCP probes of dnsmasq.init.** On
+  OpenWrt main since 2026-12-22, dnsmasq.init probes a device for another DHCP
+  server in the background, for about 3 s, and writes the DHCP section of the
+  device after that. A write waits for that section before it runs `--test`, so
+  the first write that serves DHCP on a device takes a few seconds more. The
+  init script keeps the result until dnsmasq stops or the device goes down.
+  After 6 s, the write answers `X-Reload-Status: unverified`, unless dnsmasq
+  refuses the config that it has so far. `force` turns the probe off.
 - **A slow check or reload answers `unverified`.** uapi kills a `--test` after
   10 s, and waits 20 s in all for the reloads of a request. Past either bound,
   the write keeps its commit and answers 2xx with `X-Reload-Status:
@@ -101,23 +109,25 @@ for an operator:
   restore, a dnsmasq that stays down answers `500 reload_failed_unrecovered`.
 
 A write to one package that fails and restores takes at most 20 s of reloads,
-2 s of the unbound watch, 10 s of `dnsmasq --test` per dnsmasq instance and the
+2 s of the unbound watch, 6 s of the DHCP probes of dnsmasq.init, once for the
+write and its restore, 10 s of `dnsmasq --test` per dnsmasq instance and the
 1 s of the dnsmasq respawn check after the reloads of the write and again after
 those of the restore, and up to 5 s of the restore waiting for libuci's flock:
-51 s with one dnsmasq instance,
+57 s with one dnsmasq instance,
 inside uhttpd's default `script_timeout` of 60 s. The kernel apply and the
 reconcile of the restore also wait for netifd
 to restart a wireguard interface, 8 s each: a write of the network package
 stays inside 60 s, and a batch that also writes dhcp, with every reload at its
 bound, can pass it. The stop and the start of dnsmasq add nothing to these
 bounds. They run only when 10 s of the 20 s are left, each step ends within the
-20 s, and a check that ran before them ran inside the 20 s too. A write of one
-package that runs them answers within 20 s of its first reload, since nothing
+20 s, and a check that ran before them ran inside the 20 s too, except the wait
+for the DHCP probes, which does not count as time of the reloads. A write of one
+package that runs them answers within 26 s of its first reload, since nothing
 after them can fail and restore. With the default `config limits`, the worst
 write that runs them is a batch that also writes network: 20 s
-of reloads, checks and recovery, 8 s of the kernel apply, and when that fails,
-13 s of the checks after the restore and 8 s of the reconcile, 49 s. A `POST
-/uapi/batch` restore adds
+of reloads, checks and recovery, 6 s of the DHCP probes, 8 s of the kernel
+apply, and when that fails, 13 s of the checks after the restore and 8 s of the
+reconcile, 55 s. A `POST /uapi/batch` restore adds
 up to 5 s of flock wait for each further package that it writes back, and the
 `wg set` of a kernel apply or reconcile has no time bound: wg retries an
 endpoint name whose lookup fails for a time. busybox's `nslookup` runs under

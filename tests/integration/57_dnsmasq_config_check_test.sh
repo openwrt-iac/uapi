@@ -90,7 +90,7 @@ echo "--- POST /dhcp/servers on tdhcp, then two options ---"
 r=$(call -X POST -H 'Content-Type: application/json' "$URL/dhcp/servers" \
 	-d '{"id":"tdhcp","interface":"tdhcp","dhcpv4":"server","start":100,"limit":50,"leasetime":"12h"}')
 [ "$(echo "$r" | tail -1)" = "200" ] || fail "POST expected 200: $r"
-wait_range
+assert_dnsmasq_emits "$RANGE"
 
 # dnsmasq reads an unset dhcpv4 as disabled.
 echo "--- an unset dhcpv4 serves nothing ---"
@@ -123,6 +123,8 @@ dnsmasq_running || fail "dnsmasq is not running after the refused write"
 echo "--- a value that the pattern takes and dnsmasq refuses answers 500 reload_failed_restored ---"
 fresh_dnsmasq
 wait_range
+# Without the result of the probe, the reload of the write leaves the section out and probes again.
+$SSH 'rm /var/run/dnsmasq.dhcp-probe/br-tdhcp.dhcp' || fail "no result of the DHCP probe on br-tdhcp"
 $SSH 'printf "dhcp-option=tdhcp,3,not-an-address\n" > /tmp/uapi_dhcp_option.conf
       dnsmasq --test -C /tmp/uapi_dhcp_option.conf 2>&1; rm -f /tmp/uapi_dhcp_option.conf' \
 	| grep -q 'bad IP address' || fail "dnsmasq took 3,not-an-address, so the case below proves nothing"

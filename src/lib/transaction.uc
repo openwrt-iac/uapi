@@ -260,6 +260,46 @@ function run_bounded(argv, timeout_ms, whole_lines) {
 	return { code, output };
 }
 
+// dnsmasq.init leaves a DHCP section out of the config until it knows whether another server answers
+// on the device. It probes in the background, for 3 s, and the probe then runs a reload that writes
+// the section, so a --test before that passes on a config without it, and dnsmasq then stops on the
+// options that it refuses. That reload removes the marker of the probe before it writes the config,
+// and holds the lock of the service until the end, so the markers only count under the lock. The
+// probe keeps its pid through that reload. The marker of one that was killed stays, and a daemon can
+// get its pid later, so an old marker does not count. The write and its restore share the bound,
+// because the request has to end within the 60 s of uhttpd. The wait does not count as time of the
+// reloads, or a slow router had none left for the restore or the recovery.
+const DHCP_PROBE_STALE_S = 30;
+const DHCP_PROBE = { dir: "/var/run/dnsmasq.dhcp-probe", lock: "/var/lock/procd_dnsmasq.lock", ms: 6000 };
+
+function dhcp_probe_wait(probe, budget) {
+	let until = null;
+	let pending = function() {
+		let lock = fs.open(probe.lock, "w+e");
+		let free = lock == null || lock.lock("sn") === true;
+		let out = !free || fs.stat(probe.dir + "/boot") != null || length(fs.glob(probe.dir + "/*.new")) > 0;
+		for (let f in fs.glob(probe.dir + "/*.probing")) {
+			let mark = split(fs.readfile(f) ?? "", " ");
+			out ||= +split(fs.readfile("/proc/uptime"), ".")[0] - mark[0] <= DHCP_PROBE_STALE_S &&
+			        (mark[1] == "-" || fs.stat("/proc/" + mark[1]) != null);
+		}
+		lock?.close();
+		return out;
+	};
+	return function() {
+		if (fs.stat(probe.dir) == null) return null;
+		let start = now_ms(), waits = pending();
+		until ??= start + probe.ms;
+		for (; waits && now_ms() < until; waits = pending())
+			sleep(100);
+		if (budget?.until != null) budget.until += now_ms() - start;
+		return !waits ? null
+			: { unverified: sprintf("dnsmasq.init was still probing for other DHCP servers %g s after its reload, and "
+			                        + "writes the DHCP sections of the probed devices later, so whether dnsmasq takes "
+			                        + "them is unknown", probe.ms / 1000.0) };
+	};
+}
+
 // dnsmasq.init writes the config of each instance before it returns, and procd then restarts the
 // instance. A watch of the process cannot judge that config: reload_service() sends SIGHUP right
 // after the restart, and on a slow machine the signal can reach the new dnsmasq before it installs
@@ -271,12 +311,13 @@ function run_bounded(argv, timeout_ms, whole_lines) {
 // checked with its command from before. A parse that was killed, by the time bound or by another
 // SIGKILL such as the OOM killer's, which uapi cannot tell apart, judges nothing: the check answers
 // { unverified } instead of a refusal, and the write keeps its commit.
-function dnsmasq_check(conn, services, run) {
+function dnsmasq_check(conn, services, run, probe, budget) {
 	if (index(services, "dnsmasq") < 0) return null;
 	let was = instances(conn, [ "dnsmasq" ]);
+	let probes_end = dhcp_probe_wait(probe ?? DHCP_PROBE, budget);
 	return function(only) {
 		if (only != null && index(only, "dnsmasq") < 0) return null;
-		let unverified = null;
+		let unverified = probes_end();
 		for (let k, i in { ...was, ...instances(conn, [ "dnsmasq" ]) }) {
 			let cmd = i.command;
 			if (type(cmd) != "array" || !match(cmd[0], /\/dnsmasq$/)) continue;
@@ -399,9 +440,10 @@ function dnsmasq_respawn_check(conn, services, wait_ms, recovery) {
 // must not fail or undo that write, so only a dhcp write runs the dnsmasq check. The respawn check
 // runs after every reload of dnsmasq: the reload starts every instance that procd gave up on, so
 // one that procd holds stopped afterwards stopped after the reload, not before the write.
-function check_daemons(conn, services, packages, recovery, test_ms, reap_ms) {
+function check_daemons(conn, services, packages, recovery, test_ms, reap_ms, probe) {
 	let checks = filter([ (index(packages ?? [], "dhcp") >= 0)
-	                      ? dnsmasq_check(conn, services, (argv) => run_bounded(argv, test_ms ?? DNSMASQ_TEST_MS)) : null,
+	                      ? dnsmasq_check(conn, services, (argv) => run_bounded(argv, test_ms ?? DNSMASQ_TEST_MS),
+	                                      probe, recovery?.budget) : null,
 	                      default_watch(conn, services, 2000, 100),
 	                      dnsmasq_respawn_check(conn, services, reap_ms ?? DNSMASQ_REAP_MS, recovery) ],
 	                    (c) => c != null);

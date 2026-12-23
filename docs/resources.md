@@ -231,6 +231,8 @@ on a mount that hangs, or that another `SIGKILL` stops, is killed and judges
 nothing: the write keeps its commit and answers 2xx with `X-Reload-Status:
 unverified`. A target that takes longer than 10 s to parse its config, such as a
 slow router with large adblock lists, answers `unverified` on every dhcp write.
+While dnsmasq.init probes a device for another DHCP server, the write waits up
+to 6 s before the check, and answers `unverified` when the probe has not ended.
 `--test` only parses: a config that dnsmasq parses but cannot start with, such
 as one whose port another daemon holds, still answers 2xx. No write waits for
 the daemon to start, and each pays one parse of the whole config per instance,

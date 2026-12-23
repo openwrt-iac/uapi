@@ -51,6 +51,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   state, and a retry with the same `Idempotency-Key` ran its write again. The
   `postinst` now stops uhttpd, removes the directories, and then starts
   uhttpd. A disabled uhttpd stays stopped, as before. (#515)
+- **A `dhcp` write checks the DHCP section that dnsmasq.init writes late.** On
+  OpenWrt main since 2026-12-22, dnsmasq.init probes a device for another DHCP
+  server in the background, and writes the DHCP section of the device after
+  that. uapi ran `dnsmasq --test` before, so a `dhcp_option` that dnsmasq
+  refuses answered 200, and dnsmasq then stopped, with no DNS and no DHCP on
+  the router. The write now waits for the section, for up to 6 s, and answers
+  `500 reload_failed_restored` as before. When the probe takes longer, it
+  answers `X-Reload-Status: unverified`. (#524)
 
 ## [4.1.1] - 2026-12-10
 

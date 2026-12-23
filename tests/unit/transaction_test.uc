@@ -1457,6 +1457,56 @@ t.describe('transaction, dnsmasq --test after the reload', () => {
 			               cmd_output.append(sprintf("dnsmasq refuses its config %s", name), sprintf("bad IP address at line 33 of %s", conf(name))));
 	});
 
+	// The probe of dnsmasq.init: its marker goes, then its reload writes the section under the lock.
+	t.it('tests the config that the reload of a DHCP probe writes', () => {
+		let dir = "/tmp/uapi-test-dhcp-probe";
+		let probe = { dir, lock: dir + ".lock", ms: 3000 };
+		let check = (ms) => {
+			let tests = tester(() => (fs.stat(dir + ".written") != null) ? [ "main" ] : []);
+			let r = tx.dnsmasq_check(fake([ { main: true } ]), [ "dnsmasq" ], tests.run, { ...probe, ms: ms ?? probe.ms })();
+			t.assert_equal(length(tests.ran), 1);
+			return r;
+		};
+		let clean = () => system(sprintf("rm -rf %s %s.lock %s.written", dir, dir, dir));
+		clean();
+		t.assert_equal(check(), null);
+		t.assert_equal(fs.stat(probe.lock), null);
+		fs.mkdir(dir);
+		t.assert_equal(check(), null);
+		let now = split(fs.readfile("/proc/uptime"), ".")[0];
+		system(sprintf("(sleep 0.3; exec 9>%s.lock; flock 9; rm %s/br-lan.probing; sleep 0.5; touch %s.written) >/dev/null 2>&1 & "
+		               + "echo \"%s $! token\" > %s/br-lan.probing", dir, dir, dir, now, dir));
+		t.assert_equal(check(), REFUSED);
+		fs.unlink(dir + ".written");
+		for (let marker in [ "br-lan.new", "boot" ]) {
+			fs.writefile(dir + "/" + marker, "");
+			t.assert_match(check(200)?.unverified, /^dnsmasq.init was still probing for other DHCP servers 0.2 s after its reload/);
+			fs.unlink(dir + "/" + marker);
+		}
+		// A killed probe never comes back, and its marker stays until the next reload probes again.
+		let up = +split(fs.readfile("/proc/uptime"), ".")[0];
+		for (let mark, waits in { [up + " 99999999 token"]: false, [up + " 1 token"]: true, [up + " - token"]: true,
+		                          [(up - 60) + " 1 token"]: false, [(up - 60) + " - token"]: false }) {
+			fs.writefile(dir + "/br-lan.probing", mark + "\n");
+			t.assert_equal(check(200) != null, waits, mark);
+		}
+		clean();
+	});
+
+	t.it('waits once for the DHCP probes of a write and its restore', () => {
+		let dir = "/tmp/uapi-test-dhcp-probe-once", budget = { until: 1000 };
+		system("mkdir -p " + dir + " && touch " + dir + "/boot");
+		let check = tx.check_daemons(fake([ { main: true } ]), [ "dnsmasq" ], [ "dhcp" ], { budget }, null, 0,
+		                             { dir, lock: dir + ".lock", ms: 400 });
+		let took = () => { let c = clock(true); check(); let d = clock(true); return (d[0] - c[0]) * 1000 + (d[1] - c[1]) / 1000000; };
+		let first = took(), second = took();
+		system(sprintf("rm -rf %s %s.lock", dir, dir));
+		t.assert_equal(first >= 400, true);
+		t.assert_equal(second < 300, true);
+		// The reloads of a restore and the recovery get the time of the wait back.
+		t.assert_equal(budget.until >= 1400 && budget.until < 1000 + first + second, true);
+	});
+
 	t.it('tests an instance that service list no longer shows with its command from before', () => {
 		let tests = tester([ "main" ]);
 		t.assert_equal(tx.dnsmasq_check(fake([ { main: true }, {} ]), [ "dnsmasq" ], tests.run)(), REFUSED);
