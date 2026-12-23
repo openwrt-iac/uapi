@@ -257,9 +257,11 @@ files are in place.
 LuCI and `POST /packages/installed` run apk under uhttpd. When uhttpd stops,
 procd kills every process of its cgroup, so apk and the `postinst` ended before
 the start, and uhttpd stayed down. A `postinst` in that cgroup now leaves the
-rest to a background process in the root cgroup, which waits for apk to end,
-and then 2 s for the answer to the browser. The report of a uhttpd that does
-not run goes to syslog there. The `prerm` does the same with its reload.
+rest to a background process in the root cgroup. It looks every 2 s, which
+leaves the time for the answer to the browser, and starts once no apk runs. It
+holds the lock of apk until uhttpd runs again, so an apk that starts meanwhile
+fails on the lock and changes nothing. The report of a uhttpd that does not run
+goes to syslog there. The `prerm` does the same with its reload.
 
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for
@@ -281,6 +283,11 @@ first token and the project feed.
 3. Reloads uhttpd, if it is enabled. When uhttpd runs apk, the reload comes a
    few seconds after the removal (see Post-install behavior), and a request to
    `/api/v4` between them can answer 500.
+
+On a router that has uhttpd only as a dependency of uapi, apk removes uhttpd
+too, and the package of uhttpd stops it. LuCI or uapi must not remove uapi
+there, because the stop kills apk in the middle: run `apk del uapi` over SSH, or
+`apk add uhttpd` first.
 
 Steps 1 and 2 run BEFORE the handler file is deleted. Order matters: if the
 prefix entry survived past handler removal, uhttpd would dispatch `/api/v4/*` to

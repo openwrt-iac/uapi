@@ -124,12 +124,15 @@ under_uhttpd() {
 }
 
 echo "--- a reinstall and a removal that uhttpd runs, as LuCI does, bring uhttpd back ---"
+# The image gets uhttpd only as a dependency of uapi, so apk removes it with uapi and stops it.
+$SSH 'apk add uhttpd >/dev/null 2>&1' || fail "apk add uhttpd"
 under_uhttpd 'apk add --allow-untrusted --force-reinstall /tmp/uapi.apk'
 curl -sS -o /dev/null -w "%{http_code}" "$URL/healthz" | grep -q '^200$' || fail "healthz expected 200 after a reinstall under uhttpd"
 under_uhttpd 'apk del uapi'
 $SSH 'apk info -e uapi' >/dev/null && fail "apk still lists uapi after a removal under uhttpd" || true
 curl -sS -o /dev/null -w "%{http_code}" "$URL/healthz" | grep -q '^404$' || fail "healthz expected 404 after a removal under uhttpd"
 $SSH 'apk add --allow-untrusted /tmp/uapi.apk 2>&1 | tail -5'
+$SSH 'apk del uhttpd >/dev/null 2>&1' || true
 
 echo "--- apk remove cleans up the uhttpd prefix ---"
 $SSH 'apk del uapi 2>&1 | tail -5'
