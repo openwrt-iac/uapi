@@ -47,9 +47,10 @@ test-unit:
 
 # High-iteration property/fuzz pass. Default 1000/resource (vs 200 in
 # `make test`) so a regression in fuzz coverage shows up as a distinct
-# CI step rather than vanishing into the unit-test output.
+# CI step rather than vanishing into the unit-test output. No other test file
+# reads PROPERTY_ITERS.
 test-property:
-	@export PROPERTY_ITERS=$${PROPERTY_ITERS:-1000}; $(call AS_ROOT,$(UNIT_RUN))
+	@export PROPERTY_ITERS=$${PROPERTY_ITERS:-1000}; $(call AS_ROOT,$(UNIT_RUN) property_test.uc)
 
 coverage:
 	@$(UCODE) $(UNIT_PATHS) tests/coverage.uc

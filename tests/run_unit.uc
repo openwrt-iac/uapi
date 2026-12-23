@@ -2,7 +2,7 @@ import * as fs from 'fs';
 let t = require('harness');
 
 let unit_dir = 'tests/unit';
-let entries = fs.lsdir(unit_dir) ?? [];
+let entries = length(ARGV) ? ARGV : (fs.lsdir(unit_dir) ?? []);
 sort(entries);
 
 let ran = 0;
