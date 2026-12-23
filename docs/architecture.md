@@ -118,6 +118,7 @@ file block while LuCI or a shell holds them. It can sleep while it holds a
 uapi lock: it waits up to 20 s
 in all for the reloads of a request, the stay-up
 watch of an unbound reload polls for up to 2 s under the transaction's locks,
+a `dhcp` write waits up to 6 s for the DHCP probes of dnsmasq.init,
 the `dnsmasq --test` check of each instance runs for up to 10 s, and the
 respawn check of a dnsmasq reload waits 1 s, then can stop and start dnsmasq
 within what is left of the 20 s. `POST /uapi/services/{name}/recover` holds its
@@ -282,7 +283,11 @@ without uci state change.
    `reload_service()` of dnsmasq.init sends SIGHUP right after procd restarts
    an instance, and on a slow machine that signal can stop the new process
    for 5 s with a config that dnsmasq takes. The init script writes the
-   config of each instance before it returns. For each instance that
+   config of each instance before it returns, except the DHCP section of a
+   device that it still probes for another DHCP server. The reload that ends
+   the probe writes that section, so the check first waits for it, for 6 s at
+   most in the write and its restore together. After that, the write keeps
+   its commit and answers `X-Reload-Status: unverified`. For each instance that
    `service list` shows before or after the reload, the write runs its
    command with `--test`, and a refusal counts as a failed reload. That
    includes an instance that is not running, which procd starts on that
