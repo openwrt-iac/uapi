@@ -15,14 +15,18 @@ function block(name) {
 // The postinst runs as a copy whose paths lie in a temp dir, as the hook does. Its uhttpd init
 // script logs each call with what the purge leaves of the idempotency cache at that moment, and
 // its jsonfilter answers `running` for the instances that procd reports.
-function run_postinst(enabled, running) {
+// With `under_uhttpd` the script finds itself in the cgroup of uhttpd, and `during` is the log when
+// its caller, apk on a router, ends.
+function run_script(name, enabled, running, under_uhttpd) {
 	let mk = fs.popen("mktemp -d /tmp/postinst-uapi.XXXXXX");
 	let dir = trim(mk.read("all") ?? "");
 	mk.close();
 	let id = fs.popen("id -u");
 	let uid = trim(id.read("all") ?? "");
 	id.close();
-	system([ "mkdir", "-p", dir + "/etc/init.d", dir + "/var/run/uapi-idempotency", dir + "/bin" ]);
+	system([ "mkdir", "-p", dir + "/etc/init.d", dir + "/var/run/uapi-idempotency", dir + "/bin",
+	         dir + "/proc/self", dir + "/sys/fs/cgroup" ]);
+	fs.writefile(dir + "/proc/self/cgroup", under_uhttpd ? "0::/services/uhttpd/instance1\n" : "0::/services/dropbear/instance1\n");
 	fs.writefile(dir + "/etc/init.d/uhttpd", sprintf(
 		"#!/bin/sh\n[ \"$1\" = enabled ] && exit %d\n[ -d %s/var/run/uapi-idempotency ] && s=kept || s=purged\necho \"$1 $s\" >> %s/log\n",
 		enabled ? 0 : 1, dir, dir));
@@ -31,22 +35,30 @@ function run_postinst(enabled, running) {
 	fs.writefile(dir + "/bin/jsonfilter", sprintf("#!/bin/sh\nprintf '%s'\n", running ?? ""));
 	fs.chmod(dir + "/bin/ubus", 0o755);
 	fs.chmod(dir + "/bin/jsonfilter", 0o755);
-	let script = replace(block("Package/uapi/postinst"), "$$", () => "$");
-	for (let path in [ "/etc/", "/var/run/", "/tmp/uapi-" ])
+	fs.writefile(dir + "/bin/uci", "#!/bin/sh\n");
+	fs.writefile(dir + "/bin/logger", sprintf("#!/bin/sh\ncat > %s/syslog\n", dir));
+	fs.chmod(dir + "/bin/uci", 0o755);
+	fs.chmod(dir + "/bin/logger", 0o755);
+	let script = replace(block("Package/uapi/" + name), "$$", () => "$");
+	for (let path in [ "/etc/", "/var/run/", "/tmp/uapi-", "/proc/self/", "/sys/fs/" ])
 		script = replace(script, path, () => dir + path);
-	script = replace(replace(script, "-user 0", () => "-user " + uid), "sleep 1", () => ":");
-	fs.writefile(dir + "/postinst", script);
-	let code = system(sprintf("PATH=%s/bin:$PATH sh %s/postinst >%s/out 2>&1", dir, dir, dir));
+	script = replace(replace(script, "-user 0", () => "-user " + uid), /sleep [12]/g, () => "sleep 0.1");
+	fs.writefile(dir + "/script", script);
+	let code = system(sprintf("PATH=%s/bin:$PATH sh -c 'sh %s/script >%s/out 2>&1; r=$?; sleep 0.5; cp %s/log %s/during 2>/dev/null; exit $r'",
+	                          dir, dir, dir, dir, dir));
+	let during = fs.readfile(dir + "/during");
+	if (under_uhttpd) system("sleep 1");
 	let log = fs.readfile(dir + "/log");
+	let cgroup = fs.readfile(dir + "/sys/fs/cgroup/cgroup.procs"), syslog = fs.readfile(dir + "/syslog");
 	let out = fs.readfile(dir + "/out");
 	let purged = fs.stat(dir + "/var/run/uapi-idempotency") == null;
 	system([ "rm", "-rf", dir ]);
-	return { code, log, out, purged };
+	return { code, log, out, purged, during, cgroup, syslog };
 }
 
 t.describe('the postinst', () => {
 	t.it('stops uhttpd before it purges the runtime state, and starts it after', () => {
-		let r = run_postinst(true, "true\\n");
+		let r = run_script("postinst", true, "true\\n");
 		t.assert_equal(r.code, 0);
 		t.assert_equal(r.log, "stop kept\nstart purged\n");
 		t.assert_true(r.purged);
@@ -55,18 +67,35 @@ t.describe('the postinst', () => {
 
 	t.it('says so when an instance of uhttpd does not run after the start', () => {
 		for (let running in [ "true\\nfalse\\n", null ]) {
-			let r = run_postinst(true, running);
+			let r = run_script("postinst", true, running);
 			t.assert_equal(r.code, 0);
 			t.assert_match(r.out, /uhttpd is not running after its restart/);
 		}
 	});
 
 	t.it('purges the runtime state and leaves a disabled uhttpd stopped', () => {
-		let r = run_postinst(false);
+		let r = run_script("postinst", false);
 		t.assert_equal(r.code, 0);
 		t.assert_equal(r.log, null);
 		t.assert_true(r.purged);
 		t.assert_equal(r.out, "");
+	});
+
+	// procd kills every process of the cgroup of uhttpd when uhttpd stops.
+	t.it('leaves the cgroup of uhttpd and restarts uhttpd after apk, when uhttpd runs apk', () => {
+		let r = run_script("postinst", true, "false\\n", true);
+		t.assert_deep_equal([ r.code, r.during, r.log, r.cgroup, r.out ], [ 0, null, "stop kept\nstart purged\n", "0\n", "" ]);
+		t.assert_match(r.syslog, /uhttpd is not running after its restart/);
+	});
+});
+
+t.describe('the prerm', () => {
+	t.it('reloads uhttpd at once, and after apk when uhttpd runs apk', () => {
+		let r = run_script("prerm", true);
+		t.assert_deep_equal([ r.code, r.during, r.log, r.cgroup ], [ 0, "reload kept\n", "reload kept\n", null ]);
+		r = run_script("prerm", true, null, true);
+		t.assert_deep_equal([ r.code, r.during, r.log, r.cgroup ], [ 0, null, "reload kept\n", "0\n" ]);
+		t.assert_deep_equal([ run_script("prerm", false).log, run_script("prerm", false, null, true).log ], [ null, null ]);
 	});
 });
 

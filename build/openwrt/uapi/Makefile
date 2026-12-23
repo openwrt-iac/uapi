@@ -73,6 +73,7 @@ endef
 define Package/uapi/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
+restart_uhttpd() {
 # uhttpd-mod-ucode compiles the handler when uhttpd starts and keeps it in
 # memory. A reload does not read it again, so an upgrade needs a restart.
 # The enabled guard keeps a disabled uhttpd stopped.
@@ -83,7 +84,7 @@ enabled=0
 # The purge removes only directories that root owns. uapi recreates them on
 # the next request.
 find /var/run/uapi-* /tmp/uapi-* -maxdepth 0 -type d -user 0 -exec rm -rf {} \; 2>/dev/null
-[ "$$enabled" = 1 ] || exit 0
+[ "$$enabled" = 1 ] || return 0
 /etc/init.d/uhttpd start >/dev/null 2>&1
 # uhttpd exits within a second when it cannot load a plugin. apk can install a
 # uhttpd-mod-ucode from a feed that was built after the uhttpd of the image.
@@ -103,6 +104,20 @@ uapi: uhttpd is not running after its restart, so neither uapi nor LuCI answers.
 
 EOF
 fi
+}
+# LuCI and uapi run apk under uhttpd. When uhttpd stops, procd kills every
+# process of its cgroup: apk, and this script before it starts uhttpd again.
+# So leave the cgroup, and wait for apk to end and for its caller to answer.
+if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
+	(
+		echo 0 > /sys/fs/cgroup/cgroup.procs
+		while kill -0 "$$PPID"; do sleep 1; done
+		sleep 2
+		restart_uhttpd | logger -t uapi -p daemon.err
+	) </dev/null >/dev/null 2>&1 &
+else
+	restart_uhttpd
+fi
 exit 0
 endef
 
@@ -117,7 +132,19 @@ for prefix in $$(uci -q get uhttpd.main.ucode_prefix); do
 	esac
 done
 uci -q commit uhttpd
-/etc/init.d/uhttpd enabled && /etc/init.d/uhttpd reload >/dev/null 2>&1 || true
+/etc/init.d/uhttpd enabled || exit 0
+# The reload stops uhttpd too, because the change of ucode_prefix changes its
+# command. See the postinst.
+if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
+	(
+		echo 0 > /sys/fs/cgroup/cgroup.procs
+		while kill -0 "$$PPID"; do sleep 1; done
+		sleep 2
+		/etc/init.d/uhttpd reload
+	) </dev/null >/dev/null 2>&1 &
+else
+	/etc/init.d/uhttpd reload >/dev/null 2>&1
+fi
 exit 0
 endef
 
