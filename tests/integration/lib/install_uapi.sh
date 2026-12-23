@@ -253,6 +253,22 @@ dnsmasq_complaints() {
 		| grep -v 'syntax check OK' || true
 }
 
+# The reload of dnsmasq.init returns before dnsmasq listens. A check that a name has no answer
+# passes on "Connection refused" too, so ask again until dnsmasq replies.
+dnsmasq_answer() {
+	local out n=0
+	while [ $n -lt 15 ]; do
+		out=$($SSH "nslookup $1 127.0.0.1 2>&1" || true)
+		case "$out" in
+		*"no servers could be reached"*|"") ;;
+		*) printf '%s\n' "$out"; return 0 ;;
+		esac
+		n=$((n + 1)); sleep 1
+	done
+	echo "FAIL: dnsmasq did not reply for $1: $out" >&2
+	return 1
+}
+
 assert_dnsmasq_emits() {
 	require_dnsmasq
 	if ! dnsmasq_render | grep -qF -- "$1"; then

@@ -9,7 +9,6 @@ ADMIN="Authorization: Bearer $ADMIN_TOKEN"
 
 fail() { echo "FAIL: $*"; exit 1; }
 call() { curl -sS -H "$ADMIN" -w "\n%{http_code}" "$@"; }
-answer() { $SSH "nslookup $1 127.0.0.1 2>&1" || true; }
 post() { call -X POST -H 'Content-Type: application/json' "$URL/$1" -d "$2"; }
 id_of() { echo "$1" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//'; }
 
@@ -26,7 +25,7 @@ id=$(id_of "$created")
 [ -n "$id" ] || fail "POST missing id"
 [ "$($SSH "uci -q get dhcp.$id")" = cname ] || fail "the section is not a config cname"
 assert_dnsmasq_emits 'cname=uapialias.lan,uapitarget1.lan'
-out=$(answer uapialias.lan)
+out=$(dnsmasq_answer uapialias.lan)
 echo "$out"
 echo "$out" | grep -q 'canonical name = uapitarget1.lan' || fail "dnsmasq does not answer the CNAME"
 echo "$out" | grep -q '192.168.1.70' || fail "dnsmasq does not answer the address of the target"
@@ -40,7 +39,7 @@ got=$(call "$URL/dhcp/cnames/$id" | sed '$d')
 echo "--- PATCH of target moves the answer ---"
 patched=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/cnames/$id" -d '{"target": "uapitarget2.lan"}')
 echo "$patched" | tail -1 | grep -q '^200$' || fail "PATCH expected 200: $patched"
-out=$(answer uapialias.lan)
+out=$(dnsmasq_answer uapialias.lan)
 echo "$out"
 echo "$out" | grep -q 'canonical name = uapitarget2.lan' || fail "dnsmasq does not answer the new target"
 echo "$out" | grep -q '192.168.1.70' && fail "dnsmasq still answers the old target"
@@ -69,7 +68,7 @@ $SSH "uci add dhcp cname >/dev/null; uci set dhcp.@cname[-1].cname='*.uapiwild.l
 list=$(call "$URL/dhcp/cnames" | sed '$d')
 [ "$(printf '%s' "$list" | jq -c '[.[] | select(.cname == "*.uapiwild.lan") | .managed]')" = '[false]' ] \
 	|| fail "the LuCI section does not read as unmanaged: $list"
-out=$(answer foo.uapiwild.lan)
+out=$(dnsmasq_answer foo.uapiwild.lan)
 echo "$out"
 echo "$out" | grep -q 'canonical name' && fail "dnsmasq answers a wildcard outside an auth-zone"
 $SSH "uci delete dhcp.@cname[-1]; uci commit dhcp; /etc/init.d/dnsmasq reload"
@@ -77,7 +76,8 @@ $SSH "uci delete dhcp.@cname[-1]; uci commit dhcp; /etc/init.d/dnsmasq reload"
 echo "--- DELETE returns 204, and dnsmasq stops answering ---"
 deleted=$(call -X DELETE "$URL/dhcp/cnames/$id")
 echo "$deleted" | tail -1 | grep -q '^204$' || fail "DELETE expected 204"
-answer uapialias.lan | grep -q 'canonical name' && fail "dnsmasq still answers the deleted alias"
+out=$(dnsmasq_answer uapialias.lan)
+echo "$out" | grep -q 'canonical name' && fail "dnsmasq still answers the deleted alias"
 call -X DELETE "$URL/dhcp/domains/$t1" >/dev/null
 call -X DELETE "$URL/dhcp/domains/$t2" >/dev/null
 assert_dnsmasq_loads
