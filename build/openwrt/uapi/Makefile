@@ -108,11 +108,12 @@ fi
 # LuCI and uapi run apk under uhttpd. When uhttpd stops, procd kills every
 # process of its cgroup: apk, and this script before it starts uhttpd again.
 # So leave the cgroup, and wait for apk to end and for its caller to answer.
+# The caller can run apk again, so the restart holds the lock of apk.
 if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
 	(
 		echo 0 > /sys/fs/cgroup/cgroup.procs
-		while kill -0 "$$PPID"; do sleep 1; done
-		sleep 2
+		exec 9>>/lib/apk/db/lock
+		until sleep 2; ! pidof apk && flock -n 9; do :; done
 		restart_uhttpd | logger -t uapi -p daemon.err
 	) </dev/null >/dev/null 2>&1 &
 else
@@ -138,8 +139,8 @@ uci -q commit uhttpd
 if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
 	(
 		echo 0 > /sys/fs/cgroup/cgroup.procs
-		while kill -0 "$$PPID"; do sleep 1; done
-		sleep 2
+		exec 9>>/lib/apk/db/lock
+		until sleep 2; ! pidof apk && flock -n 9; do :; done
 		/etc/init.d/uhttpd reload
 	) </dev/null >/dev/null 2>&1 &
 else
