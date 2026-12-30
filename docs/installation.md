@@ -56,8 +56,13 @@ If it does not run, run the two `apk` commands above, then
 ## Install from the OpenWrt feed
 
 On OpenWrt main (snapshots), the packages feed of OpenWrt builds uapi from
-`admin/uapi/` of openwrt/packages, a copy of `build/openwrt/uapi/` of this
-repository at a release tag. The image already trusts that feed:
+`admin/uapi/` of openwrt/packages, which follows `build/openwrt/uapi/` of this
+repository. The image already trusts that feed.
+
+Use SSH for the install, the upgrade and the removal of this package, not LuCI.
+From LuCI, the restart of uhttpd kills apk before it writes its database, and
+an upgrade leaves uhttpd down. openwrt/openwrt#26470 proposes a fix. If that
+happened, run `/etc/init.d/uhttpd start` over SSH, then the `apk` command again.
 
 ```sh
 apk update
@@ -65,9 +70,10 @@ apk upgrade uhttpd uhttpd-mod-ubus uhttpd-mod-ucode uhttpd-mod-lua
 apk add uapi
 ```
 
-The install then does what Install from a local .apk below says, and
-`apk upgrade uapi` takes the next version that the feed carries. OpenWrt 25.12
-does not carry uapi in its feed: use the project feed there.
+The install then does what Install from a local .apk below says, but step 2
+never waits for apk. `apk upgrade uapi` takes the next version that the feed
+carries. OpenWrt 25.12 does not carry uapi in its feed: use the project feed
+there.
 
 openwrt/packages takes each release through a pull request, so its feed gets a
 release later than the project feed. A router with both feeds installs the

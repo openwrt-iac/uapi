@@ -89,7 +89,7 @@ find /var/run/uapi-* /tmp/uapi-* -maxdepth 0 -type d -user 0 -exec rm -rf {} \; 
 # LuCI and uapi run apk under uhttpd. When uhttpd stops, procd kills every
 # process of its cgroup: apk, and this script before it starts uhttpd again.
 # So leave the cgroup, wait for apk to end, and give its caller 2 s to answer.
-# https://github.com/openwrt/openwrt/pull/26470 saves the init script only.
+# https://github.com/openwrt/openwrt/pull/26470 saves apk, not the answer.
 if grep -q '/services/uhttpd' /proc/self/cgroup 2>/dev/null; then
 	(
 		echo 0 > /sys/fs/cgroup/cgroup.procs
