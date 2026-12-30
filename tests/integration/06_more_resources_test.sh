@@ -11,8 +11,9 @@ fail() { echo "FAIL: $*"; exit 1; }
 call() { curl -sS -H "$ADMIN" -w "\n%{http_code}" "$@"; }
 
 echo "--- POST /firewall/zones creates a zone ---"
+# firewall4 of 2026-12-29 renders no MARK rule for a zone without a device.
 zone=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/zones" -d '{
-	"name": "uapi_test", "input": "ACCEPT", "output_policy": "ACCEPT", "forward": "REJECT"
+	"name": "uapi_test", "network": ["loopback"], "input": "ACCEPT", "output_policy": "ACCEPT", "forward": "REJECT"
 }')
 echo "$zone" | tail -1 | grep -q '^200$' || fail "zone POST expected 200"
 zid=$(echo "$zone" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
