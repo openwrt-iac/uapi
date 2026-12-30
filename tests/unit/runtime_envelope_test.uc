@@ -36,6 +36,7 @@ function with_stubbed(names, fn) {
 		chmod: (p, m) => fs.chmod(at(p), m),
 		rename: (a, b) => fs.rename(at(a), at(b)),
 		lsdir: (p) => fs.lsdir(at(p)),
+		mkdir: () => null, writefile: () => null,
 		popen: (cmd) => t.pipe(APK[cmd], 0),
 	};
 	let tx = t.load_with_fs(fsx, [ 'transaction' ]);

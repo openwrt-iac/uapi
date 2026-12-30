@@ -19,6 +19,16 @@ function apk_exec(args) {
 	return { ok: exit_code == 0, exit_code: exit_code, output: trim(output) };
 }
 
+// procd kills the cgroup of uhttpd when a package script stops uhttpd, and apk then dies before it
+// writes its database. The name keeps the prefix that the postinst and the prerm of uapi look for:
+// they wait for the answer of this request before they restart uhttpd.
+const APK_CGROUP = "/sys/fs/cgroup/services/uhttpd-apk";
+
+function leave_uhttpd_cgroup() {
+	fs.mkdir(APK_CGROUP);
+	fs.writefile(APK_CGROUP + "/cgroup.procs", "0");
+}
+
 // apk gives up on a fetch that makes no progress after 60 s by default, so a feed host that did not
 // answer outlasted uhttpd's 60 s script timeout: the request got no answer, and apk ran on with its
 // database lock, so the next apk write answered 500. Each apk write passes the reload bound of
@@ -148,6 +158,7 @@ function install_handler(ctx, body) {
 
 	let budget_s = ctx.limits.reload_budget_s;
 	let lr = non_uci.with_lock_translated(ctx, function() {
+		leave_uhttpd_cgroup();
 		let exec = add_with_refresh(() => apk_exec(sprintf("--timeout %d add -- %s", budget_s, name)),
 		                            () => apk_update(budget_s));
 		return { ok: exec.ok, exec: exec };
@@ -173,6 +184,7 @@ function remove_handler(ctx, name) {
 		return errors.error(ctx, "not_found", sprintf("package %J is not installed", name));
 
 	let lr = non_uci.with_lock_translated(ctx, function() {
+		leave_uhttpd_cgroup();
 		let exec = apk_exec(sprintf("--timeout %d del -- %s", ctx.limits.reload_budget_s, name));
 		return { ok: exec.ok, exec: exec };
 	});

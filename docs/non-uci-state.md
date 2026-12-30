@@ -48,6 +48,11 @@ read-only collection, and a writable one puts it in its item view.
   comes from `apk query --from installed --format json`, because the
   `<name>-<version>` line of `apk info` cannot be split right for a name that
   ends in a dash and digits.
+- **A package that stops uhttpd.** procd kills every process of the cgroup of
+  uhttpd when uhttpd stops, so uapi moves the request to the cgroup
+  `/services/uhttpd-apk` before apk runs, and apk ends in any case. When the
+  script of the package stops uhttpd at once, the client gets no answer: read
+  the package again to see the result.
 - **Index refresh.** `apk add` refreshes a feed index only when its cached copy
   is older than 4 hours, or missing, as after a reboot (the cache is under
   `/var/cache/apk`, on tmpfs). Inside that window a feed can rebuild a package
