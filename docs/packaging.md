@@ -30,11 +30,18 @@ OpenWrt main.
 
 **One package for both feeds.** `build/openwrt/uapi/` holds what `admin/uapi/`
 of openwrt/packages holds: the Makefile, `files/`, `test.sh` and
-`test-version.sh`. Both build from a source tarball of uapi. Only `PKG_HASH`
-differs: `skip` here, because CI builds the tarball of the commit under test,
-and the sha256 of the tarball of the tag there. A change to the package lands
-here first, and goes to openwrt/packages with the next release
-(`docs/release-process.md`, The package in openwrt/packages).
+`test-version.sh`. Both build from a source tarball of uapi. Two things differ:
+
+- `PKG_HASH` is `skip` here, because CI builds the tarball of the commit under
+  test, and the sha256 of the tarball of the tag there.
+- The `postinst`, the `prerm` and `99-uapi` there restart or reload uhttpd at
+  once. The wait for apk (Post-install behavior) works around a problem of
+  OpenWrt that openwrt/openwrt#26470 can fix, so it stays out of the official
+  package.
+
+Any other change to the package lands here first, and goes to openwrt/packages
+with the next release (`docs/release-process.md`, The package in
+openwrt/packages).
 
 ## What gets installed
 
@@ -250,8 +257,8 @@ procd kills every process of its cgroup, so apk and the `postinst` ended before
 the start, and uhttpd stayed down. A `postinst` in that cgroup now leaves the
 rest to a background process in the root cgroup. It waits until no apk runs,
 and 2 s more, which leaves the time for the answer to the browser. The `prerm`
-does the same with its reload. openwrt/openwrt#26470 makes a `restart` from
-inside a service work, but it saves only the init script: apk would still die.
+does the same with its reload. openwrt/openwrt#26470 moves apk and its callers
+out of the cgroup before uhttpd stops, but the caller still gets no answer.
 
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for

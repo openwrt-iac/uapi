@@ -103,7 +103,7 @@ src/
 build/
   gen_openapi.uc         # OpenAPI generator (reads src/resources/*.uc + ENDPOINTS table)
   openapi.json           # generated; committed; CI gates against drift
-  openwrt/uapi/          # the OpenWrt package, copied to admin/uapi/ of openwrt/packages
+  openwrt/uapi/          # the OpenWrt package, which admin/uapi/ of openwrt/packages follows
   openwrt-snapshot-usign.pub  # key that signs the checksums of the OpenWrt snapshot SDKs
 cli/
   uapi-token             # CLI for token mint / list / revoke

@@ -179,13 +179,14 @@ release PR. PRs on `next` wait for the tag. Before the tag:
 
 ### The package in openwrt/packages
 
-`admin/uapi/` of openwrt/packages is a copy of `build/openwrt/uapi/` at the
-tag, with one change: `PKG_HASH` holds the sha256 of the tarball of the tag,
+`admin/uapi/` of openwrt/packages follows `build/openwrt/uapi/` at the tag,
+with two differences: `PKG_HASH` holds the sha256 of the tarball of the tag,
 `https://codeload.github.com/openwrt-iac/uapi/tar.gz/v<version>`, in place of
-`skip`. After a tag, update the PR or the branch of openwrt/packages with that
-copy, and check that `diff -r` of the two directories shows only that line. A
-change to the package that a review of openwrt/packages asks for lands here
-first, so both feeds keep the same package.
+`skip`, and the `postinst`, the `prerm` and `99-uapi` do not wait for apk
+(`docs/packaging.md`, One package for both feeds). After a tag, update
+openwrt/packages, and check that `diff -r` of the two directories shows only
+these differences. A change to the package that a review of openwrt/packages
+asks for lands here first.
 
 ### The maintenance line of a minor that OpenWrt ships
 
