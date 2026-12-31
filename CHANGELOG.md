@@ -42,6 +42,14 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   schedule** in `match`: `start_date`, `stop_date`, `start_time`, `stop_time`,
   `weekdays` and `utc_time`. A write refuses a value for which fw4 skips the
   section, and a `stop_date` before the `start_date`. (#542)
+- **`dhcp/servers` models the router advertisement and DHCPv6 settings of
+  odhcpd** that LuCI's interface page shows: `ra_preference`, `ra_lifetime`,
+  `ra_maxinterval`, `ra_mininterval`, `ra_mtu`, `ra_hoplimit`,
+  `ra_reachabletime`, `ra_retranstime`, `ra_pref64`, `max_preferred_lifetime`,
+  `max_valid_lifetime`, `dhcpv6_pd`, `dhcpv6_pd_min_len`, `master`,
+  `ndproxy_routing`, `ndproxy_slave`, `dns_service`, `dnr`, `ntp` and
+  `ipv6_only_preferred`. A write refuses an `ntp` entry of `0.0.0.0` or `::`,
+  for which odhcpd drops the whole interface. (#534)
 
 ### Removed
 

@@ -278,7 +278,11 @@ const CASES = [
 	},
 	{
 		file: "dhcp.servers.uc", id: "s1", pkg: "dhcp",
-		section: { ignore: '1', force: '1', dynamicdhcp: '0', '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h', dhcpv4: 'server', ra_slaac: '0', ra_flags: ['managed-config', 'other-config'] },
+		section: { ignore: '1', force: '1', dynamicdhcp: '0', '.type': 'dhcp', interface: 'lan', start: '100', limit: '150', leasetime: '12h', dhcpv4: 'server', ra_slaac: '0', ra_flags: ['managed-config', 'other-config'],
+		           ra_preference: 'high', ra_lifetime: '1800', ra_maxinterval: '300', ra_mininterval: '100', ra_mtu: '1400', ra_hoplimit: '64',
+		           ra_reachabletime: '30000', ra_retranstime: '1000', ra_pref64: '64:ff9b::/96', max_preferred_lifetime: '3h', max_valid_lifetime: '12h',
+		           dhcpv6_pd: '0', dhcpv6_pd_min_len: '60', master: '1', ndproxy_routing: '0', ndproxy_slave: '1', dns_service: '0',
+		           dnr: ['100 dns.example.com 2001:db8::53 alpn=doq port=853'], ntp: ['2001:db8::123', 'ntp.example.com'], ipv6_only_preferred: '1800' },
 	},
 	{
 		file: "dhcp.dnsmasq.uc", id: "main", pkg: "dhcp",

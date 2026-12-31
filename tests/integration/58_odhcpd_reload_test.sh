@@ -119,6 +119,28 @@ await_ndp "the PATCH" "$services"
 [ "$services" = "X-Reload-Services: dnsmasq,odhcpd$UNB" ] || fail "expected the PATCH to name dnsmasq and odhcpd: $services"
 [ "$($SSH 'uci -q get dhcp.tdhcp6.ra')" = "server" ] || fail "uci does not hold ra=server"
 
+echo "--- odhcpd reads ra_mtu and ipv6_only_preferred, and logs the value that it limits each to ---"
+mark ra_mtu
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/servers/tdhcp6" \
+	-d '{"ra_mtu":9000,"ipv6_only_preferred":100}')
+[ "$(echo "$r" | tail -1)" = "200" ] || fail "PATCH of ra_mtu expected 200: $r"
+[ "$(echo "$r" | sed '$d' | jq -c '[.ra_mtu, .ipv6_only_preferred]')" = "[9000,100]" ] || fail "the PATCH should read back what uci holds: $r"
+for want in "ra_mtu value configured for interface 'tdhcp6' to 1500" \
+            "ipv6_only_preferred value configured for interface 'tdhcp6', clamped to 300"; do
+	tries=0
+	until $SSH "logread | sed -n '/$MARK/,\$p' | grep odhcpd" | grep -qF "$want"; do
+		tries=$((tries + 1))
+		[ $tries -lt 5 ] || fail "odhcpd did not log: $want. Its last lines:
+$($SSH "logread | grep odhcpd | tail -15" || true)"
+		sleep 1
+	done
+done
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/servers/tdhcp6" \
+	-d '{"ra_mtu":null,"ipv6_only_preferred":null}')
+[ "$(echo "$r" | tail -1)" = "200" ] || fail "PATCH of null expected 200: $r"
+[ -z "$($SSH 'uci -q get dhcp.tdhcp6.ra_mtu; uci -q get dhcp.tdhcp6.ipv6_only_preferred' || true)" ] \
+	|| fail "a PATCH of null kept ra_mtu or ipv6_only_preferred"
+
 echo "--- a raw PATCH of ra reloads odhcpd, and its body names it ---"
 mark raw
 r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/raw/dhcp/tdhcp6" -d '{"ra":"disabled"}')

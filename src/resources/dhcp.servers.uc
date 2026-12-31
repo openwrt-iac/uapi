@@ -55,6 +55,20 @@ function lease_counts_for_interface(conn, iface) {
 const VALID_RA = {
 	"disabled": true, "server": true, "relay": true, "hybrid": true,
 };
+const VALID_PREFERENCE = [ "low", "medium", "high" ];
+// The options that toUci stores as they are, as a number, and as 1 or 0.
+const TEXT_OPTIONS = [ "ra_preference", "ra_pref64", "max_preferred_lifetime", "max_valid_lifetime" ];
+const INT_OPTIONS = [ "ra_lifetime", "ra_maxinterval", "ra_mininterval", "ra_mtu", "ra_hoplimit", "ra_reachabletime",
+                      "ra_retranstime", "dhcpv6_pd_min_len", "ipv6_only_preferred" ];
+const BOOL_OPTIONS = [ "dhcpv6_pd", "master", "ndproxy_routing", "ndproxy_slave", "dns_service" ];
+const LIFETIME_RE = "^([0-9]+[smhdw]?|infinite)$";
+// Each parameter after the addresses needs a name before its `=`: odhcpd does not check for one.
+const DNR_RE = "^[ \t]*0*([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])[ \t]+[^ \t]+([ \t]+[^ \t=][^ \t]*)*[ \t]*$";
+const DNR_RULE = "must be a priority from 1 to 65535 and a domain name, then optionally the addresses, joined by commas, and the parameters, each starting with its name, all separated by spaces";
+const NTP_RE = "^[^ \t]*[^0:. \t][^ \t]*$";
+const NTP_RULE = "must be a host name or an address, in one word that holds a character other than 0, a dot and a colon, so not 0.0.0.0 or ::";
+// uci's blob.c truncates a number past int32 on its way to odhcpd.
+const INT32_MAX = 2147483647;
 const VALID_RA_FLAGS = [ "managed-config", "other-config", "home-agent", "none" ];
 
 // uci's blob converter splits an option at spaces and tabs and passes a list entry whole, and
@@ -94,6 +108,26 @@ function fromUci(section, conn) {
 		dhcpv4: section.dhcpv4 ?? null,
 		ra_flags: ra_flags_set(section.ra_flags),
 		ra_slaac: platform_bool(section.ra_slaac, true),
+		ra_preference: values.config_get(section.ra_preference) ?? null,
+		ra_lifetime: as_int(section.ra_lifetime),
+		ra_maxinterval: as_int(section.ra_maxinterval),
+		ra_mininterval: as_int(section.ra_mininterval),
+		ra_mtu: as_int(section.ra_mtu),
+		ra_hoplimit: as_int(section.ra_hoplimit),
+		ra_reachabletime: as_int(section.ra_reachabletime),
+		ra_retranstime: as_int(section.ra_retranstime),
+		ra_pref64: values.config_get(section.ra_pref64) ?? null,
+		max_preferred_lifetime: values.config_get(section.max_preferred_lifetime) ?? null,
+		max_valid_lifetime: values.config_get(section.max_valid_lifetime) ?? null,
+		dhcpv6_pd: platform_bool(section.dhcpv6_pd, true),
+		dhcpv6_pd_min_len: as_int(section.dhcpv6_pd_min_len),
+		master: platform_bool(section.master, false),
+		ndproxy_routing: platform_bool(section.ndproxy_routing, true),
+		ndproxy_slave: platform_bool(section.ndproxy_slave, false),
+		dns_service: platform_bool(section.dns_service, true),
+		dnr: values.as_word_list_or_null(section.dnr),
+		ntp: values.as_word_list_or_null(section.ntp),
+		ipv6_only_preferred: as_int(section.ipv6_only_preferred),
 		// LuCI writes a list, with no space in an entry. dnsmasq.init joins the entries with
 		// config_get and splits the words, and odhcpd takes the entries, or the words of an option,
 		// so the entries joined with spaces read the same to both.
@@ -123,10 +157,18 @@ function toUci(json) {
 	if (json.domain != null)       out.domain = json.domain;
 	if (type(json.dhcp_option) == "array" && length(json.dhcp_option) > 0)
 		out.dhcp_option = json.dhcp_option;
+	for (let k in TEXT_OPTIONS)
+		if (json[k] != null) out[k] = json[k];
+	for (let k in INT_OPTIONS)
+		if (json[k] != null) out[k] = "" + json[k];
+	for (let k in BOOL_OPTIONS)
+		if (json[k] != null) out[k] = json[k] ? "1" : "0";
+	for (let k in [ "dnr", "ntp" ])
+		if (type(json[k]) == "array" && length(json[k]) > 0) out[k] = json[k];
 	return out;
 }
 
-function validate(json, conn) {
+function validate(json, conn, id, delta) {
 	let errs = [];
 
 	values.require_present(errs, json, "interface");
@@ -137,6 +179,21 @@ function validate(json, conn) {
 	if (json.dhcpv6 != null && !VALID_RA[json.dhcpv6])
 		push(errs, { field: "dhcpv6", code: "not_in_enum",
 		             message: "must be disabled, server, relay, or hybrid" });
+
+	// odhcpd ignores a prefix that it cannot parse, so a stored one is no error of the section.
+	let pref64 = delta?.ra_pref64;
+	if (type(pref64) == "string" && !values.is_valid_ipv6_cidr(pref64)
+	    && (id == null || pref64 != conn?.uci_get("dhcp", id)?.ra_pref64))
+		push(errs, { field: "ra_pref64", code: "invalid_format",
+		             message: "must be an IPv6 prefix of length 96, 64, 56, 48, 40 or 32" });
+
+	// odhcpd draws the delay between two advertisements from uint32 `max - min`, and clamps only a set
+	// ra_mininterval. An unset one stays 200, so a lower maximum wraps and the delays last days.
+	let max = json.ra_maxinterval, stored = (id != null) ? conn?.uci_get("dhcp", id) : null;
+	if (type(max) == "int" && max < 200 && json.ra_mininterval == null
+	    && (stored == null || stored.ra_mininterval != null || as_int(stored.ra_maxinterval) != max))
+		push(errs, { field: "ra_mininterval", code: "required",
+		             message: "is required with a ra_maxinterval below 200, because odhcpd keeps 200 for an unset one and then stops its periodic router advertisements" });
 
 	// Intentionally NOT verifying that json.interface names a real
 	// network.interface section: stock OpenWrt ships `config dhcp wan`
@@ -207,6 +264,46 @@ return {
 		               description: "Flags that odhcpd sets in the router advertisements of this interface. Without the option, odhcpd sets only `other-config` (O). `managed-config` (M) tells clients to ask DHCPv6 for an address. `none` sets no flag, and LuCI writes it when no flag is selected. A read gives the flags that odhcpd sets: uci passes it the words of an option split at spaces and tabs, or each list entry whole, and odhcpd stops at the first word that is no flag name and keeps the flags before it. When it sets none, such as for an option of spaces, the read gives `none`. null or `[]` removes the option, which gives `other-config`. odhcpd also sets `managed-config` when `dhcpv6_pd_preferred`, which uapi does not model, is set with DHCPv6 prefix delegation." },
 		ra_slaac:    { type: "boolean", default: true,
 		               description: "Whether odhcpd sets the autonomous flag on the prefixes of its router advertisements, so that clients configure their addresses with SLAAC. odhcpd reads only `1`, `true`, `0` and `false`, and takes true for any other value." },
+		ra_preference: { "x-uapi-read-nullable": true, type: "string", "x-uapi-write": { enum: VALID_PREFERENCE },
+		               description: "Preference of this router in its router advertisements, for a client that hears several routers: `low`, `medium` or `high`. null gives `medium`. odhcpd takes these words and `default`, which is `medium`, and gives `medium` for any other value. dnsmasq.init reads the option too, for the router advertisements that dnsmasq sends in place of odhcpd, and there any value that holds `high` or `low` is that preference." },
+		ra_lifetime: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 65535 },
+		               description: "Router lifetime in the router advertisements of odhcpd, in seconds. 0 says that this router is no default router. null gives 2700. odhcpd raises another value below `ra_maxinterval` to it. Some old hosts ignore a lifetime above 9000. dnsmasq ignores it and sends 7200." },
+		ra_maxinterval: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: INT32_MAX },
+		               description: "Longest time between two unsolicited router advertisements of odhcpd, in seconds. null gives 600. odhcpd raises a value below 4 to 4, and lowers one that is too large for a router lifetime. A write refuses a value below 200 without a `ra_mininterval`: odhcpd keeps the 200 of an unset one, and then stops its periodic advertisements." },
+		ra_mininterval: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: INT32_MAX },
+		               description: "Shortest time between two unsolicited router advertisements of odhcpd, in seconds. null gives 200, whatever `ra_maxinterval` holds. odhcpd raises a value below 3 to 3, and lowers one above three quarters of `ra_maxinterval` to that." },
+		ra_mtu:      { type: ["integer", "null"], "x-uapi-write": { minimum: 1280, maximum: 65535 },
+		               description: "MTU in the router advertisements of odhcpd. null gives the MTU of the interface, and odhcpd lowers a larger value to it." },
+		ra_hoplimit: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 255 },
+		               description: "Hop limit in the router advertisements of odhcpd. 0 or null gives the hop limit of the interface." },
+		ra_reachabletime: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 3600000 },
+		               description: "Reachable time in the router advertisements of odhcpd, in milliseconds: how long a client takes a neighbour as reachable after it confirmed it. 0 or null leaves it unspecified." },
+		ra_retranstime: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 60000 },
+		               description: "Retransmission time in the router advertisements of odhcpd, in milliseconds: how long a client waits between two neighbour solicitations. 0 or null leaves it unspecified." },
+		ra_pref64:   { type: ["string", "null"], "x-uapi-write": { pattern: "^[0-9A-Fa-f:.]+/(96|64|56|48|40|32)$" },
+		               description: "NAT64 prefix that odhcpd announces in its router advertisements (RFC 8781), such as `64:ff9b::/96`. RFC 8781 has only the lengths 96, 64, 56, 48, 40 and 32, and odhcpd announces no prefix of another length. LuCI takes any length. null announces none." },
+		max_preferred_lifetime: { type: ["string", "null"], "x-uapi-write": { pattern: LIFETIME_RE },
+		               description: "Upper limit for the preferred lifetime of the prefixes that odhcpd announces: a number of seconds, or with a suffix s, m, h, d or w, or `infinite`. null gives `45m`. odhcpd raises a value below 60 seconds to 60, and takes the default for a value that it cannot parse." },
+		max_valid_lifetime: { type: ["string", "null"], "x-uapi-write": { pattern: LIFETIME_RE },
+		               description: "Upper limit for the valid lifetime of the prefixes that odhcpd announces, in the form of `max_preferred_lifetime`. null gives `90m`. odhcpd lowers a preferred lifetime above the valid one to it." },
+		dhcpv6_pd:   { type: "boolean", default: true,
+		               description: "Whether the DHCPv6 server of odhcpd delegates prefixes to clients. odhcpd reads only `1`, `true`, `0` and `false`, and takes the default for any other value, as for `master`, `ndproxy_routing`, `ndproxy_slave` and `dns_service`." },
+		dhcpv6_pd_min_len: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 64 },
+		               description: "Shortest prefix length, so the largest prefix, that odhcpd delegates to a client. A client that asks for a shorter length gets this one. null gives 62. 0 sets no limit, and LuCI takes 1 to 64." },
+		master:      { type: "boolean", default: false,
+		               description: "Whether this interface is the upstream side from which odhcpd relays RA and DHCPv6 and proxies NDP to the other interfaces. `ra` and `dhcpv6` must be `relay` or `hybrid` here to relay. odhcpd sends no router advertisements of its own on such an interface. LuCI lets only one section set it, and uapi does not check that." },
+		ndproxy_routing: { type: "boolean", default: true,
+		               description: "Whether odhcpd adds routes to the IPv6 neighbours that it proxies. It matters only with the option `ndp`, which uapi does not model." },
+		ndproxy_slave: { type: "boolean", default: false,
+		               description: "Whether this interface is an external NDP proxy slave of odhcpd. It matters only with the option `ndp`, which uapi does not model." },
+		dns_service: { type: "boolean", default: true,
+		               description: "Whether odhcpd announces the address of the router as IPv6 DNS server. It matters only without the option `dns`, which uapi does not model." },
+		dnr:         { type: ["array", "null"], items: { type: "string", "x-uapi-write": { pattern: DNR_RE, "x-uapi-pattern-message": DNR_RULE } },
+		               description: "Encrypted DNS servers that odhcpd announces over RA, DHCPv6 and, when it serves it, DHCPv4 (RFC 9463). Each entry is `<priority> <domain name> [<address>,<address> [<parameter>=<value> ...]]`, such as `100 dns.example.com 2001:db8::53,192.0.2.53 alpn=doq port=853`. The priority is 1 to 65535. `_lifetime=<seconds>` sets the lifetime of the server. odhcpd logs an error for an entry that it cannot parse, and announces the others. A stored option reads as its words, as odhcpd and LuCI take it." },
+		ntp:         { type: ["array", "null"], items: { type: "string", "x-uapi-write": { pattern: NTP_RE, "x-uapi-pattern-message": NTP_RULE } },
+		               description: "NTP servers that odhcpd announces, each an IPv4 address, an IPv6 address or a host name. It sends the IPv6 addresses and the names over DHCPv6, and the IPv4 addresses only over DHCPv4. With null, a version of odhcpd after 2026-12-05 announces the address of the router when its NTP server serves the interface. A write refuses `0.0.0.0` and `::`, for which odhcpd drops the whole interface, and LuCI takes them. dnsmasq ignores the option." },
+		ipv6_only_preferred: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: INT32_MAX },
+		               description: "Seconds that a DHCPv4 client that can work without IPv4 waits before it asks for an address again (RFC 8925). 0 or null does not send the option. odhcpd raises 1 to 299 to 300, and LuCI takes 0 or 300 to 86400. odhcpd sends it only when it serves DHCPv4, which needs `maindhcp` of `dhcp/odhcpd`. dnsmasq ignores it." },
 		domain:      { type: ["string", "null"], pattern: "^[^\"\n\r]*$", "x-uapi-write": { pattern: values.DNSMASQ_WORDS_RE },
 		               description: "DNS search domains that dnsmasq or odhcpd announces over DHCPv6 and RA, separated by spaces. A list that LuCI stores reads as its entries joined with spaces." },
 		dhcp_option: { type: ["array", "null"], items: { type: "string", pattern: values.DNSMASQ_OPTION_RE },

@@ -140,6 +140,11 @@ match wins,
 so `system:rw` with `system:cron_jobs:ro` keeps the system writes and denies
 cron writes.
 
+`dhcp:servers:rw` gives no root, but it decides where the clients of the router
+send their traffic. `dhcp_option` sets their gateway and DNS servers, `dnr`
+their encrypted DNS servers, `ntp` their time servers, and `ra_pref64` the
+prefix through which they reach IPv4.
+
 One read scope deserves the same care. `system:cron_jobs:ro`, and every scope
 above it up
 to `*:ro`, returns each root crontab command in full, and a command can carry a
