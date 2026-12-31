@@ -26,6 +26,7 @@ const TYPE_DOMAIN_MAP = {
 	"firewall.zone":        ["firewall", "zones"],
 	"firewall.redirect":    ["firewall", "redirects"],
 	"firewall.forwarding":  ["firewall", "forwardings"],
+	"firewall.ipset":       ["firewall", "ipsets"],
 	"firewall.defaults":    ["firewall", "defaults"],
 	"network.interface":    ["network", "interfaces"],
 	"network.device":       ["network", "devices"],

@@ -6,6 +6,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`firewall/ipsets`, a new resource for `config ipset`**, and `match.ipset` on
+  `firewall/rules` and `firewall/redirects`, which names its sets. A set holds
+  addresses, prefixes, ranges, ports or MAC addresses, from `entry` and from the
+  file `loadfile`, which firewall4 reads as root. Its scope is
+  `firewall:ipsets`, and a `/raw/` request on an `ipset` section now takes this
+  scope or `firewall`. `firewall:rw` and `firewall:*:rw` include it, so a stored
+  token with one of them can set `loadfile` after the upgrade. While a set
+  has a `loadfile`, `reload_error` and `restore_error` withhold the output of
+  the init script, which can quote the file. (#543)
+
 ## [4.2.0] - 2027-01-01
 
 The API models more of what LuCI shows for the firewall, DHCP, DNS and Wi-Fi. A

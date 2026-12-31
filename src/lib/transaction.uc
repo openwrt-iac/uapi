@@ -108,8 +108,30 @@ function read_output(f, whole_lines) {
 	return s;
 }
 
-// `action` is reload unless the recovery of dnsmasq runs its stop or its start.
-function default_reload(services, budget, init_dir, action) {
+// fw4 reads the `loadfile` of an ipset as root, and its warnings and the errors of nft quote what the
+// file holds, so uapi returns no output while a set can name one. No filter of the output is safe: the
+// file decides what the lines look like. The check covers what fw4 reads: the package, the two other
+// files that libuci can take it from, such as the one of a `uci set` that is not committed, and the sets
+// declared over ubus. It drops quotes, escapes and newlines, which uci takes inside a word. A package or
+// a ubus object that it cannot read counts as a loadfile.
+const UCI_OVERLAYS = [ "/tmp/.uci/firewall", "/var/run/uci/firewall" ];
+
+function set_file_possible(conn) {
+	try {
+		let config = conn.uci_package_exists("firewall") ? conn.uci_export("firewall") : "";
+		if (config == null) return true;
+		let declared = [ conn.call("service", "get_data", { type: "firewall" }), conn.call("network.interface", "dump", {}) ];
+		let texts = [ config, sprintf("%J", declared), ...map(UCI_OVERLAYS, (path) => fs.readfile(path) ?? "") ];
+		return index(replace(join(" ", texts), /["'\\\n]/g, ""), "loadfile") >= 0;
+	} catch (e) {
+		return true;
+	}
+}
+
+// `action` is reload unless the recovery of dnsmasq runs its stop or its start. Any init script can run
+// fw4, as those of miniupnpd and travelmate do, so set_file_possible() applies to each. It runs before
+// and after the reload, because another writer can change the config in the meantime.
+function default_reload(services, budget, init_dir, action, conn) {
 	action ??= "reload";
 	for (let svc in services)
 		if (!values.whole_match(svc, SAFE_NAME_RE))
@@ -118,6 +140,7 @@ function default_reload(services, budget, init_dir, action) {
 	budget ??= {};
 	budget.ms ??= RELOAD_MS;
 	budget.until ??= now_ms() + budget.ms;
+	let withheld = set_file_possible(conn);
 	let n = length(services);
 	let files = map([ ...services, null ], () => fs.mkstemp("uapi-reload"));
 	let read = (f) => fs.readfile("/proc/self/fd/" + f.fileno()) ?? "";
@@ -155,7 +178,11 @@ function default_reload(services, budget, init_dir, action) {
 		pop(done);
 		let k = length(done);
 		if (k > 0 && done[k - 1] != "0")
-			err = cmd_output.append(sprintf("%s exited with code %s", services[k - 1], done[k - 1]), trim(read_output(files[k - 1])));
+			err = cmd_output.append(sprintf("%s exited with code %s", services[k - 1], done[k - 1]),
+			                        (withheld || set_file_possible(conn))
+			                        ? sprintf("its output is withheld, because an ipset of the firewall can have a loadfile: run "
+			                                  + "/etc/init.d/%s %s on the router to read it", services[k - 1], action)
+			                        : trim(read_output(files[k - 1])));
 		else if (k == n)
 			break;
 		else if (now_ms() >= budget.until)
@@ -169,6 +196,10 @@ function default_reload(services, budget, init_dir, action) {
 	for (let f in files)
 		if (f != null) f.close();
 	return err;
+}
+
+function reload_for(conn) {
+	return (services, budget, init_dir, action) => default_reload(services, budget, init_dir, action, conn);
 }
 
 // procd starts the daemon with its new config on its own, so the init script answers 0 before the
@@ -585,7 +616,7 @@ function recover_service(conn, svc, params) {
 	try {
 		let was = instances(conn, [ svc ]);
 		let lost = filter(keys(was), (k) => given_up(was[k]));
-		let reload = params.reload ?? default_reload;
+		let reload = params.reload ?? reload_for(conn);
 		let r = (length(lost) == 0) ? { left: [] }
 			: recover(conn, svc, { budget: { ms: limits.reload_budget_ms(conn) },
 			                       init: (s, action, budget) => reload([ s ], budget, null, action) }, lost, keys(was));
@@ -750,7 +781,7 @@ function transaction(conn, params) {
 	let path = params.lock_path ?? LOCK_PATH;
 	let acquire = params.acquire ?? function(p, also) { return default_acquire_pkg(p, pkg, also); };
 	let release = params.release ?? default_release_pkg;
-	let reload = params.reload ?? default_reload;
+	let reload = params.reload ?? reload_for(conn);
 	let wg_apply = params.wg_apply ?? wg.apply;
 	let wg_reconcile = params.wg_reconcile ?? wg.reconcile;
 	let wg_ops = params.wg_ops ?? [];
@@ -835,7 +866,7 @@ function multi_transaction(conn, params) {
 	for (let p in packages) if_running[p] = installed(params.reload_if_running?.[p], check_services);
 	let fn = params.fn;
 	let path = params.lock_path ?? LOCK_PATH;
-	let reload = params.reload ?? default_reload;
+	let reload = params.reload ?? reload_for(conn);
 	let wg_ops = params.wg_ops ?? [];
 	let wg_kernel = { applied: [], omitted: [], blocked: [] };
 	let watch = { start: params.watch ?? check_daemons, request_id: params.request_id,

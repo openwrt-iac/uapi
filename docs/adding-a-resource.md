@@ -649,7 +649,7 @@ registers the source module into `RESOURCE_SOURCES` (the thing backing
 ```
 
 So the module file has to be named `<domain>.<plural-type>.uc`, matching the
-key. That is not a new convention, it is what all 43 resources already do. The
+key. That is not a new convention, it is what all 44 resources already do. The
 filename simply is not written a second time.
 
 Use `handler.make_singleton` for singletons, `handler.make_collection`

@@ -56,6 +56,7 @@ firewall/rules
 firewall/redirects
 firewall/nat
 firewall/forwardings
+firewall/ipsets
 network/interfaces
 network/devices
 network/routes

@@ -185,21 +185,25 @@ t.describe('crontab handlers refuse before any I/O', () => {
 t.describe('crontab writes and a reload still running', () => {
 	const NOTE = "cron reload was still running when the 20 s that uapi waits for the reloads of a request ran out, so its result is unknown";
 	let real = { non_uci: require('non_uci'), transaction: require('transaction') };
-	let content = "", logged = [], answers = [], budgets = [];
+	let content = "", logged = [], answers = [], budgets = [], box = { call: () => null };
 	global.modules.non_uci = { ...real.non_uci,
 		read_file_if_present: () => content, replace_private_file: (p, c) => { content = c; return true; },
 		with_lock_translated: (c, fn) => ({ result: fn() }), audit_notice: () => null,
 		audit_warning: (c, action, fields) => push(logged, [ action, fields ]) };
 	global.modules.transaction = { ...real.transaction, default_check_services: () => null,
-		default_reload: (services, budget) => { push(budgets, budget); return shift(answers); } };
+		default_reload: (services, budget, dir, action, conn) => {
+			t.assert_true(conn == box, "without conn the output of a failed reload is withheld");
+			push(budgets, budget);
+			return shift(answers);
+		} };
 	let ct2 = loadfile('src/lib/crontab.uc')();
 	global.modules.non_uci = real.non_uci;
 	global.modules.transaction = real.transaction;
 
 	t.it('answers X-Reload-Status: unverified and logs the note, on an add and a remove', () => {
 		answers = [ { unverified: NOTE }, { unverified: NOTE } ];
-		let added = ct2.add_entry(ctx(), null, { schedule: "1 2 3 4 5", command: "true" });
-		let removed = ct2.remove_entry(ctx(), null, added.body.id);
+		let added = ct2.add_entry(ctx(), box, { schedule: "1 2 3 4 5", command: "true" });
+		let removed = ct2.remove_entry(ctx(), box, added.body.id);
 		t.assert_deep_equal([ added.status, added.headers["X-Reload-Status"], removed.status, removed.headers["X-Reload-Status"] ],
 		                    [ 200, "unverified", 200, "unverified" ]);
 		t.assert_deep_equal(logged, [ [ "cron-reload-unverified", { note: NOTE } ], [ "cron-reload-unverified", { note: NOTE } ] ]);
@@ -209,15 +213,15 @@ t.describe('crontab writes and a reload still running', () => {
 	t.it('answers no reload header after a reload that ended', () => {
 		answers = [ null ];
 		logged = [];
-		let r = ct2.add_entry(ctx(), null, { schedule: "1 2 3 4 6", command: "true" });
+		let r = ct2.add_entry(ctx(), box, { schedule: "1 2 3 4 6", command: "true" });
 		t.assert_deep_equal([ r.status, r.headers["X-Reload-Status"], logged ], [ 200, null, [] ]);
 	});
 
 	t.it('waits for the reload as long as config limits says, as a curated write does', () => {
 		answers = [ null, null ];
 		budgets = [];
-		let a = ct2.add_entry({ ...ctx(), limits: { reload_budget_s: 5 } }, null, { schedule: "1 2 3 4 1", command: "true" });
-		let b = ct2.add_entry(ctx(), null, { schedule: "1 2 3 5 1", command: "true" });
+		let a = ct2.add_entry({ ...ctx(), limits: { reload_budget_s: 5 } }, box, { schedule: "1 2 3 4 1", command: "true" });
+		let b = ct2.add_entry(ctx(), box, { schedule: "1 2 3 5 1", command: "true" });
 		t.assert_deep_equal([ a.status, b.status, budgets ], [ 200, 200, [ { ms: 5000 }, {} ] ]);
 	});
 });

@@ -7,12 +7,6 @@ const VALID_FAMILIES = { "any": true, "ipv4": true, "ipv6": true };
 
 const BOOLS = [ "masq", "masq6", "masq_allow_invalid", "mtu_fix" ];
 
-// fw4's parse_int is `+val`, and it tests bits of the result, so the fraction of 1.5 does not count.
-function log_bits(v) {
-	let n = (type(v) == "string") ? int(+v) : null;
-	return (type(n) == "int") ? n : null;
-}
-
 function fromUci(section) {
 	let anonymous = !!section['.anonymous'];
 	return {
@@ -29,7 +23,7 @@ function fromUci(section) {
 		masq_dest: values.as_word_list_or_null(section.masq_dest),
 		masq_allow_invalid: fw_bool(section.masq_allow_invalid, false),
 		mtu_fix: fw_bool(section.mtu_fix, false),
-		log: (section.log == null) ? 0 : log_bits(section.log),
+		log: (section.log == null) ? 0 : values.fw_int(section.log),
 		log_limit: values.string_or_null(section.log_limit),
 		family: values.fw_family(section.family) ?? "any",
 		runtime: {},
@@ -72,7 +66,7 @@ function validate(json, conn, id, delta, partial) {
 
 	values.require_present(errs, json, "name");
 	values.fw_refused_bools(errs, conn, id, delta, partial, BOOLS);
-	values.fw_refused_options(errs, conn, id, delta, partial, [ "log" ], (v) => log_bits(v) == null, "an integer or null");
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log" ], (v) => values.fw_int(v) == null, "an integer or null");
 	values.fw_refused_options(errs, conn, id, delta, partial, [ "log_limit" ], (v) => type(v) != "string", "a string or null");
 	values.fw_limit_errors(errs, "log_limit", json.log_limit, 0, true);
 

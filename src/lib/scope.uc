@@ -19,6 +19,7 @@ const KNOWN_PATHS = {
 	"firewall:redirects": true,
 	"firewall:nat": true,
 	"firewall:forwardings": true,
+	"firewall:ipsets": true,
 	"firewall:defaults": true,
 	"dhcp": true,
 	"dhcp:hosts": true,

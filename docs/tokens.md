@@ -168,7 +168,8 @@ segment for wildcards:
 
 - `*:rw` / `*:ro` - top-level wildcard, matches everything.
 - `firewall:*:ro` - mid-tree wildcard, matches every firewall subresource
-  (rules, zones, redirects, nat, forwardings, defaults) but NOT the bare domain.
+  (rules, zones, redirects, nat, forwardings, ipsets, defaults) but NOT the bare
+  domain.
 - `*:rules:ro` - also valid; matches the `rules` subresource of every domain
   that has one.
 
@@ -184,7 +185,7 @@ The authoritative source is `src/lib/scope.uc` `KNOWN_PATHS`.
 | `*` | any |
 | `network` | `interfaces`, `devices`, `routes`, `rules`, `bridge_vlans`, `wireguard_peers`, `wireguard_kernel_peers` |
 | `wireless` | `devices`, `interfaces` |
-| `firewall` | `zones`, `rules`, `redirects`, `nat`, `forwardings`, `defaults` |
+| `firewall` | `zones`, `rules`, `redirects`, `nat`, `forwardings`, `ipsets`, `defaults` |
 | `dhcp` | `hosts`, `domains`, `cnames`, `leases`, `servers`, `dnsmasq`, `odhcpd` |
 | `system` | (singleton), `timeservers`, `password`, `authorized_keys`, `cron_jobs` |
 | `dropbear` | `instances` |

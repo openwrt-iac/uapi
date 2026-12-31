@@ -322,6 +322,8 @@ t.describe('firewall section bools that fw4 refuses', () => {
 		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'mtu_fix', false, { family: 'ipv4' } ],
 		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'masq6', false, { family: 'ipv4' } ],
 		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'masq_allow_invalid', false, { family: 'ipv4' } ],
+		[ 'ipsets', 'FirewallIpsets', { '.type': 'ipset', name: 'blocked', match: [ 'ip' ] }, 'enabled', true, { comment: 'x' } ],
+		[ 'ipsets', 'FirewallIpsets', { '.type': 'ipset', name: 'blocked', match: [ 'ip' ] }, 'counters', false, { comment: 'x' } ],
 		[ 'forwardings', 'FirewallForwardings', { '.type': 'forwarding', src: 'lan', dest: 'lan' }, 'enabled', true, { family: 'ipv4' } ],
 		[ 'rules', 'FirewallRules', { '.type': 'rule', target: 'ACCEPT' }, 'enabled', true, { name: 'x' } ],
 		[ 'nat', 'FirewallNat', { '.type': 'nat', target: 'MASQUERADE' }, 'enabled', true, { name: 'x' } ],

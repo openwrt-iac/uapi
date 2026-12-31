@@ -134,6 +134,23 @@ writes. Grant each one as if it were `*:rw`:
   leases. It also sets `addnhosts`, paths that the jail of dnsmasq gets
   read-only. dnsmasq answers with the names and addresses of the files there.
 
+`firewall:ipsets:rw` makes root read a file, and so does each scope above it,
+`firewall:rw` and `firewall:*:rw`. It sets `loadfile`, a path that firewall4
+opens as root at each reload, to fill the set with the lines that are an
+address, a port or a MAC address. A stored token with `firewall:*:rw`, or with
+`firewall:rw` and no raw scope, gains this right when the router upgrades to the
+release that adds `firewall/ipsets`.
+
+firewall4 and nft quote lines of that file in what they print. While a set of
+the firewall can name a `loadfile`, uapi therefore withholds the output of an
+init script that fails, and `reload_error` and `restore_error` say so. This
+holds for every init script, because some of them run firewall4, and for a set
+that a service or an interface declares over ubus. When uapi cannot read the
+firewall config or ask ubus, it withholds the output too. The file still decides
+whether a reload fails, and firewall4 writes the errors of nft to the system
+log, so a reader of the log of the router can see parts of the file. Give these
+scopes only to a holder that may read any file.
+
 The list is not complete: several uci options name a script that a daemon runs
 as root.
 A parent scope includes them, so `system:rw` grants the first three. Deepest

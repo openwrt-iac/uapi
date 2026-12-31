@@ -30,7 +30,7 @@
 		},
 		{
 			"name": "Firewall / Rules",
-			"description": "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, schedule, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`."
+			"description": "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, ipset, schedule, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`."
 		},
 		{
 			"name": "Firewall / Redirects",
@@ -43,6 +43,10 @@
 		{
 			"name": "Firewall / Forwardings",
 			"description": "Zone-to-zone forwarding (`config forwarding`)."
+		},
+		{
+			"name": "Firewall / Ipsets",
+			"description": "Sets of addresses, prefixes, ports or MAC addresses (`config ipset`), which `match.ipset` of `firewall/rules` and `firewall/redirects` names."
 		},
 		{
 			"name": "Firewall / Defaults",
@@ -278,6 +282,7 @@
 				"Firewall / Redirects",
 				"Firewall / Nat",
 				"Firewall / Forwardings",
+				"Firewall / Ipsets",
 				"Firewall / Defaults"
 			]
 		},
@@ -3986,6 +3991,729 @@
 				},
 				"tags": [
 					"Firewall / Forwardings"
+				],
+				"parameters": [
+					{
+						"name": "idempotency_key",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,127}$"
+						},
+						"description": "Equivalent to the `Idempotency-Key` header, which wins when it is not empty. Replays the cached response for 24 h; the same key with a different body gives 409."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				]
+			}
+		},
+		"/firewall/ipsets": {
+			"get": {
+				"summary": "List ipsets",
+				"parameters": [
+					{
+						"name": "managed",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"true",
+								"false"
+							]
+						},
+						"description": "Filter by managed flag. Another value answers 400."
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 500
+						},
+						"description": "Items on a page, 100 by default."
+					},
+					{
+						"name": "cursor",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"pattern": "^c_[A-Za-z0-9_.:-]+$"
+						},
+						"description": "The `X-Next-Cursor` of the page before. A cursor that is empty, malformed or names no current item answers 400 `invalid_cursor`. A cursor that ends on an unmanaged section holds a hash of the items up to it, because the id of that section is its position in the package, and it answers 400 `invalid_cursor` when one of these items changed."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"headers": {
+							"Link": {
+								"$ref": "#/components/headers/Link"
+							},
+							"X-Next-Cursor": {
+								"$ref": "#/components/headers/XNextCursor"
+							},
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							}
+						},
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/FirewallIpsetsResponse"
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			},
+			"post": {
+				"summary": "Create a ipsets",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FirewallIpsetsRequest"
+							}
+						}
+					}
+				},
+				"parameters": [
+					{
+						"name": "idempotency_key",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,127}$"
+						},
+						"description": "Equivalent to the `Idempotency-Key` header, which wins when it is not empty. Replays the cached response for 24 h; the same key with a different body gives 409."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Created",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FirewallIpsetsResponse"
+								}
+							}
+						},
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"X-Reload-Status": {
+								"$ref": "#/components/headers/XReloadStatus"
+							},
+							"X-Reload-Services": {
+								"$ref": "#/components/headers/XReloadServices"
+							},
+							"X-Reload-Stopped": {
+								"$ref": "#/components/headers/XReloadStopped"
+							},
+							"X-Kernel-Status": {
+								"$ref": "#/components/headers/XKernelStatus"
+							},
+							"X-Kernel-Applied": {
+								"$ref": "#/components/headers/XKernelApplied"
+							},
+							"X-Kernel-Blocked": {
+								"$ref": "#/components/headers/XKernelBlocked"
+							},
+							"Idempotent-Replayed": {
+								"$ref": "#/components/headers/IdempotentReplayed"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					},
+					"409": {
+						"$ref": "#/components/responses/Conflict"
+					},
+					"412": {
+						"$ref": "#/components/responses/PreconditionFailed"
+					},
+					"422": {
+						"$ref": "#/components/responses/ValidationFailed"
+					},
+					"423": {
+						"$ref": "#/components/responses/Locked"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			}
+		},
+		"/firewall/ipsets/{id}": {
+			"parameters": [
+				{
+					"name": "id",
+					"in": "path",
+					"required": true,
+					"schema": {
+						"type": "string"
+					},
+					"description": "Section identifier (uapi-generated ULID for managed sections, uci cfg-name for unmanaged)"
+				}
+			],
+			"get": {
+				"summary": "Get one ipsets",
+				"description": "Supports conditional GET via `If-None-Match` (or `?if_none_match=`). A matching ETag returns 304 with no body.",
+				"parameters": [
+					{
+						"name": "if_none_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Equivalent to the `If-None-Match` header, which wins when it is not empty. `*` matches any existing resource."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FirewallIpsetsResponse"
+								}
+							}
+						},
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"304": {
+						"description": "If-None-Match matched current ETag",
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			},
+			"put": {
+				"summary": "Replace a ipsets",
+				"description": "Honors `If-Match` and `If-None-Match` (header, or `?if_match=` / `?if_none_match=`). A stale `If-Match`, or an `If-None-Match` that matches, gives 412 with nothing written.",
+				"parameters": [
+					{
+						"name": "if_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "ETag precondition, equivalent to the `If-Match` header, which wins when it is not empty."
+					},
+					{
+						"name": "if_none_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Equivalent to the `If-None-Match` header, which wins when it is not empty. `*` matches any existing resource."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FirewallIpsetsRequest"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Replaced",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FirewallIpsetsResponse"
+								}
+							}
+						},
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"X-Reload-Status": {
+								"$ref": "#/components/headers/XReloadStatus"
+							},
+							"X-Reload-Services": {
+								"$ref": "#/components/headers/XReloadServices"
+							},
+							"X-Reload-Stopped": {
+								"$ref": "#/components/headers/XReloadStopped"
+							},
+							"X-Kernel-Status": {
+								"$ref": "#/components/headers/XKernelStatus"
+							},
+							"X-Kernel-Applied": {
+								"$ref": "#/components/headers/XKernelApplied"
+							},
+							"X-Kernel-Blocked": {
+								"$ref": "#/components/headers/XKernelBlocked"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					},
+					"409": {
+						"$ref": "#/components/responses/Conflict"
+					},
+					"412": {
+						"$ref": "#/components/responses/PreconditionFailed"
+					},
+					"422": {
+						"$ref": "#/components/responses/ValidationFailed"
+					},
+					"423": {
+						"$ref": "#/components/responses/Locked"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			},
+			"patch": {
+				"summary": "Partially update a ipsets",
+				"parameters": [
+					{
+						"name": "if_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "ETag precondition, equivalent to the `If-Match` header, which wins when it is not empty."
+					},
+					{
+						"name": "if_none_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Equivalent to the `If-None-Match` header, which wins when it is not empty. `*` matches any existing resource."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"description": "Default content-type uses RFC 7396 merge-patch semantics (partial object). `application/json-patch+json` selects RFC 6902 JSON Patch with ops add/remove/replace/move/copy/test (the test op enables atomic compare-and-swap without If-Match).",
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/FirewallIpsetsPatch"
+							}
+						},
+						"application/json-patch+json": {
+							"schema": {
+								"$ref": "#/components/schemas/JsonPatch"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Updated",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FirewallIpsetsResponse"
+								}
+							}
+						},
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"X-Reload-Status": {
+								"$ref": "#/components/headers/XReloadStatus"
+							},
+							"X-Reload-Services": {
+								"$ref": "#/components/headers/XReloadServices"
+							},
+							"X-Reload-Stopped": {
+								"$ref": "#/components/headers/XReloadStopped"
+							},
+							"X-Kernel-Status": {
+								"$ref": "#/components/headers/XKernelStatus"
+							},
+							"X-Kernel-Applied": {
+								"$ref": "#/components/headers/XKernelApplied"
+							},
+							"X-Kernel-Blocked": {
+								"$ref": "#/components/headers/XKernelBlocked"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					},
+					"409": {
+						"$ref": "#/components/responses/Conflict"
+					},
+					"412": {
+						"$ref": "#/components/responses/PreconditionFailed"
+					},
+					"422": {
+						"$ref": "#/components/responses/ValidationFailed"
+					},
+					"423": {
+						"$ref": "#/components/responses/Locked"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			},
+			"delete": {
+				"summary": "Delete a ipsets",
+				"parameters": [
+					{
+						"name": "if_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "ETag precondition, equivalent to the `If-Match` header, which wins when it is not empty."
+					},
+					{
+						"name": "if_none_match",
+						"in": "query",
+						"required": false,
+						"schema": {
+							"type": "string"
+						},
+						"description": "Equivalent to the `If-None-Match` header, which wins when it is not empty. `*` matches any existing resource."
+					},
+					{
+						"$ref": "#/components/parameters/RequestId"
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Deleted",
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"X-Reload-Status": {
+								"$ref": "#/components/headers/XReloadStatus"
+							},
+							"X-Reload-Services": {
+								"$ref": "#/components/headers/XReloadServices"
+							},
+							"X-Reload-Stopped": {
+								"$ref": "#/components/headers/XReloadStopped"
+							},
+							"X-Kernel-Status": {
+								"$ref": "#/components/headers/XKernelStatus"
+							},
+							"X-Kernel-Applied": {
+								"$ref": "#/components/headers/XKernelApplied"
+							},
+							"X-Kernel-Blocked": {
+								"$ref": "#/components/headers/XKernelBlocked"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					},
+					"409": {
+						"$ref": "#/components/responses/Conflict"
+					},
+					"412": {
+						"$ref": "#/components/responses/PreconditionFailed"
+					},
+					"422": {
+						"$ref": "#/components/responses/ValidationFailed"
+					},
+					"423": {
+						"$ref": "#/components/responses/Locked"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
+				]
+			}
+		},
+		"/firewall/ipsets/{id}/adopt": {
+			"parameters": [
+				{
+					"name": "id",
+					"in": "path",
+					"required": true,
+					"schema": {
+						"type": "string"
+					},
+					"description": "Section identifier (uapi-generated ULID for managed sections, uci cfg-name for unmanaged)"
+				}
+			],
+			"post": {
+				"summary": "Adopt an anonymous firewall ipset",
+				"description": "Adopt an anonymous firewall ipset into uapi management. The section is renamed to a uapi-generated ULID and `managed` flips to `true`; subsequent writes (PUT, PATCH, DELETE) are then permitted. **The id changes**: the response carries the new ULID; any client state pointing at the original anonymous id (`cfgXXXXXX`) must be updated. Idempotent: adopting an already-managed section returns 409 unmanaged_resource (see error envelope).",
+				"responses": {
+					"200": {
+						"description": "Adopted",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/FirewallIpsetsResponse"
+								}
+							}
+						},
+						"headers": {
+							"X-Request-Id": {
+								"$ref": "#/components/headers/XRequestId"
+							},
+							"X-Reload-Status": {
+								"$ref": "#/components/headers/XReloadStatus"
+							},
+							"X-Reload-Services": {
+								"$ref": "#/components/headers/XReloadServices"
+							},
+							"X-Reload-Stopped": {
+								"$ref": "#/components/headers/XReloadStopped"
+							},
+							"X-Kernel-Status": {
+								"$ref": "#/components/headers/XKernelStatus"
+							},
+							"X-Kernel-Applied": {
+								"$ref": "#/components/headers/XKernelApplied"
+							},
+							"X-Kernel-Blocked": {
+								"$ref": "#/components/headers/XKernelBlocked"
+							},
+							"Idempotent-Replayed": {
+								"$ref": "#/components/headers/IdempotentReplayed"
+							},
+							"ETag": {
+								"$ref": "#/components/headers/ETag"
+							}
+						}
+					},
+					"400": {
+						"$ref": "#/components/responses/BadRequest"
+					},
+					"401": {
+						"$ref": "#/components/responses/Unauthorized"
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"$ref": "#/components/responses/NotFound"
+					},
+					"429": {
+						"$ref": "#/components/responses/TooManyRequests"
+					},
+					"500": {
+						"$ref": "#/components/responses/InternalError"
+					},
+					"503": {
+						"$ref": "#/components/responses/ServiceUnavailable"
+					},
+					"409": {
+						"$ref": "#/components/responses/Conflict"
+					},
+					"412": {
+						"$ref": "#/components/responses/PreconditionFailed"
+					},
+					"422": {
+						"$ref": "#/components/responses/ValidationFailed"
+					},
+					"423": {
+						"$ref": "#/components/responses/Locked"
+					},
+					"413": {
+						"$ref": "#/components/responses/PayloadTooLarge"
+					}
+				},
+				"tags": [
+					"Firewall / Ipsets"
 				],
 				"parameters": [
 					{
@@ -27137,7 +27865,7 @@
 		"/uapi/diagnostics": {
 			"get": {
 				"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled, and a `firewall/rules` rule whose `icmp_type` holds no type of a family that the rule matches, as after a change of the family of a zone or a set. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 				"parameters": [
 					{
 						"name": "validate",
@@ -28387,7 +29115,7 @@
 					},
 					"invalid_sections": {
 						"type": "array",
-						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. Present only with ?validate=1.",
+						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled, and a `firewall/rules` rule whose `icmp_type` holds no type of a family that the rule matches, as after a change of the family of a zone or a set. A write answers 2xx for those. Present only with ?validate=1.",
 						"items": {
 							"type": "object",
 							"required": [
@@ -28842,6 +29570,16 @@
 								],
 								"description": "Match DSCP class or value, optionally negated with a leading '!'"
 							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								},
+								"description": "Match the packets whose fields are in each of these sets of firewall/ipsets, given by their names, such as `[\"blocked\"]`. firewall4 before 2026-12-29 skips a section with more than one. A leading '!' matches the packets that are not in the set, and up to three directions after the name, src or dest, replace those of the set, such as `blocked dest`. A set that a service or an interface declares over ubus counts too. A set must exist and be enabled when a write changes this field or enables the section. fw4 skips the section while a set is missing, and a stored name of such a set is no error. A set that holds ports needs tcp or udp in `proto`, or all, and fw4 leaves out the other protocols."
+							},
 							"start_date": {
 								"type": [
 									"string",
@@ -29185,6 +29923,16 @@
 								"pattern": "^(![ \t]*)?([Cc][Ss][0-7]|[Bb][Ee]|[Ll][Ee]|[Aa][Ff][1-4][1-3]|[Ee][Ff]|0[xX][0-9a-fA-F]{1,2}|[0-9]{1,2})$",
 								"description": "Match DSCP class or value, optionally negated with a leading '!'"
 							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								},
+								"description": "Match the packets whose fields are in each of these sets of firewall/ipsets, given by their names, such as `[\"blocked\"]`. firewall4 before 2026-12-29 skips a section with more than one. A leading '!' matches the packets that are not in the set, and up to three directions after the name, src or dest, replace those of the set, such as `blocked dest`. A set that a service or an interface declares over ubus counts too. A set must exist and be enabled when a write changes this field or enables the section. fw4 skips the section while a set is missing, and a stored name of such a set is no error. A set that holds ports needs tcp or udp in `proto`, or all, and fw4 leaves out the other protocols."
+							},
 							"start_date": {
 								"type": [
 									"string",
@@ -29509,6 +30257,15 @@
 									"null"
 								],
 								"pattern": "^(![ \t]*)?([Cc][Ss][0-7]|[Bb][Ee]|[Ll][Ee]|[Aa][Ff][1-4][1-3]|[Ee][Ff]|0[xX][0-9a-fA-F]{1,2}|[0-9]{1,2})$"
+							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								}
 							},
 							"start_date": {
 								"type": [
@@ -30163,6 +30920,16 @@
 								],
 								"description": "Match fwmark as value or value/mask, optionally negated with a leading '!'"
 							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								},
+								"description": "Match the packets whose fields are in each of these sets of firewall/ipsets, given by their names, such as `[\"blocked\"]`. firewall4 before 2026-12-29 skips a section with more than one. A leading '!' matches the packets that are not in the set, and up to three directions after the name, src or dest, replace those of the set, such as `blocked dest`. A set that a service or an interface declares over ubus counts too. A set must exist and be enabled when a write changes this field or enables the section. fw4 skips the section while a set is missing, and a stored name of such a set is no error. A set that holds ports needs tcp or udp in `proto`, or all, and fw4 leaves out the other protocols."
+							},
 							"start_date": {
 								"type": [
 									"string",
@@ -30471,6 +31238,16 @@
 								"pattern": "^(![ \t]*)?(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})(/(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10}))?$",
 								"description": "Match fwmark as value or value/mask, optionally negated with a leading '!'"
 							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								},
+								"description": "Match the packets whose fields are in each of these sets of firewall/ipsets, given by their names, such as `[\"blocked\"]`. firewall4 before 2026-12-29 skips a section with more than one. A leading '!' matches the packets that are not in the set, and up to three directions after the name, src or dest, replace those of the set, such as `blocked dest`. A set that a service or an interface declares over ubus counts too. A set must exist and be enabled when a write changes this field or enables the section. fw4 skips the section while a set is missing, and a stored name of such a set is no error. A set that holds ports needs tcp or udp in `proto`, or all, and fw4 leaves out the other protocols."
+							},
 							"start_date": {
 								"type": [
 									"string",
@@ -30757,6 +31534,15 @@
 									"null"
 								],
 								"pattern": "^(![ \t]*)?(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})(/(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10}))?$"
+							},
+							"ipset": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string"
+								}
 							},
 							"start_date": {
 								"type": [
@@ -31676,6 +32462,364 @@
 							"boolean",
 							"null"
 						]
+					}
+				}
+			},
+			"FirewallIpsetsResponse": {
+				"type": "object",
+				"description": "uapi resource backed by uci firewall.ipset",
+				"properties": {
+					"id": {
+						"type": "string",
+						"description": "Optional at create: caller-supplied uci section name; becomes the response `id`. When omitted, the server emits a ULID. Read-only after create (rename via DELETE + POST). Charset and length follow uci section-name rules: 1 to 32 characters, start with a letter, alphanumerics and underscore only. Per-resource modules may tighten further (e.g. proto=wireguard interfaces are IFNAMSIZ-tight at 15 chars)."
+					},
+					"managed": {
+						"type": "boolean",
+						"readOnly": true
+					},
+					"name": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Name of the nftables set, by which `match.ipset` of firewall/rules and firewall/redirects refers to it. A keyword of nft, such as set or ip, is refused, because fw4 would then apply no ruleset. A rename or a delete does not change the rules that name the set, and fw4 skips each of them until it names a set that exists."
+					},
+					"comment": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Comment of the set, of at most 128 bytes."
+					},
+					"enabled": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": true,
+						"description": "fw4 leaves out a disabled set, and skips each rule that names it. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"family": {
+						"type": [
+							"string",
+							"null"
+						],
+						"enum": [
+							"any",
+							"ipv4",
+							"ipv6",
+							null
+						],
+						"description": "Address family of the set. Unset, fw4 takes ipv4, and both families for a set of `mac` alone. `any` needs a set without ip and net."
+					},
+					"match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"enum": [
+								"ip",
+								"port",
+								"mac",
+								"net",
+								"src_ip",
+								"src_port",
+								"src_mac",
+								"src_net",
+								"dest_ip",
+								"dest_port",
+								"dest_mac",
+								"dest_net",
+								"dst_ip",
+								"dst_port",
+								"dst_mac",
+								"dst_net"
+							]
+						},
+						"description": "The packet fields that an entry holds, in order: ip or net for an address, port for a port, mac for a MAC address. A prefix says the direction, src_ or dest_, and dst_ is the same as dest_. Without one it is the source. A rule can match only the source of a mac. At least one is required. A stored value that fw4 refuses reads null and is an error of the section, because fw4 then skips the set."
+					},
+					"entry": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "The entries, each with one value for each field of `match`, with a space between them, such as `192.0.2.1 443` for dest_ip and dest_port. An address is a single one, a prefix, a range such as `192.0.2.1-192.0.2.9`, or the name of a network interface, and a MAC address can be a range too. firewall4 before 2026-12-29 takes no range, and no prefix in an ip field. A write refuses a new entry that fw4 would leave out of the set. fw4 also leaves out a prefix or a range in a set of ip or mac that a rule of an nftables include fills, and one that crosses another in a set of several fields."
+					},
+					"maxelem": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Most elements that the set holds. Unset or 0 sets no limit, and nft takes no number above 4294967295. nft refuses the whole ruleset when the entries and `loadfile` hold more. A write refuses a number below that of the entries, where each prefix and each range counts as one, also when nft would merge them. uapi does not count the lines of `loadfile`, so leave room for them."
+					},
+					"timeout": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Seconds until nftables removes an element, also one of `entry` and `loadfile`, which come back with the next reload of the firewall. 0 keeps the elements, and lets a rule add one with its own timeout. Unset, elements do not expire."
+					},
+					"counters": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Count the packets and bytes of each element. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"loadfile": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Absolute path of a file with more entries, one on each line, which fw4 reads as root at each start and reload. It skips an empty line, one that starts with #, and one that is no entry of the set. A missing file is no error. LuCI uploads such files to /etc/luci-uploads. uapi does not read the file, and does not check its lines."
+					},
+					"runtime": {
+						"type": "object",
+						"description": "Live state of this resource as the daemon reports it, read-only and never part of the desired state or of a plan diff. Empty {} when the resource reads no live state.",
+						"readOnly": true
+					}
+				},
+				"required": [
+					"id",
+					"runtime",
+					"name",
+					"match"
+				]
+			},
+			"FirewallIpsetsRequest": {
+				"type": "object",
+				"description": "Request body for the uapi resource backed by uci firewall.ipset.",
+				"properties": {
+					"id": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
+						"description": "Optional at create: caller-supplied uci section name; becomes the response `id`. When omitted, the server emits a ULID. Read-only after create (rename via DELETE + POST). Charset and length follow uci section-name rules: 1 to 32 characters, start with a letter, alphanumerics and underscore only. Per-resource modules may tighten further (e.g. proto=wireguard interfaces are IFNAMSIZ-tight at 15 chars)."
+					},
+					"name": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Name of the nftables set, by which `match.ipset` of firewall/rules and firewall/redirects refers to it. A keyword of nft, such as set or ip, is refused, because fw4 would then apply no ruleset. A rename or a delete does not change the rules that name the set, and fw4 skips each of them until it names a set that exists.",
+						"pattern": "^[a-zA-Z_.][a-zA-Z0-9/_.-]*$"
+					},
+					"comment": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Comment of the set, of at most 128 bytes.",
+						"maxLength": 128
+					},
+					"enabled": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": true,
+						"description": "fw4 leaves out a disabled set, and skips each rule that names it. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"family": {
+						"type": [
+							"string",
+							"null"
+						],
+						"enum": [
+							"any",
+							"ipv4",
+							"ipv6",
+							null
+						],
+						"description": "Address family of the set. Unset, fw4 takes ipv4, and both families for a set of `mac` alone. `any` needs a set without ip and net."
+					},
+					"match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"enum": [
+								"ip",
+								"port",
+								"mac",
+								"net",
+								"src_ip",
+								"src_port",
+								"src_mac",
+								"src_net",
+								"dest_ip",
+								"dest_port",
+								"dest_mac",
+								"dest_net",
+								"dst_ip",
+								"dst_port",
+								"dst_mac",
+								"dst_net"
+							]
+						},
+						"description": "The packet fields that an entry holds, in order: ip or net for an address, port for a port, mac for a MAC address. A prefix says the direction, src_ or dest_, and dst_ is the same as dest_. Without one it is the source. A rule can match only the source of a mac. At least one is required. A stored value that fw4 refuses reads null and is an error of the section, because fw4 then skips the set."
+					},
+					"entry": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "The entries, each with one value for each field of `match`, with a space between them, such as `192.0.2.1 443` for dest_ip and dest_port. An address is a single one, a prefix, a range such as `192.0.2.1-192.0.2.9`, or the name of a network interface, and a MAC address can be a range too. firewall4 before 2026-12-29 takes no range, and no prefix in an ip field. A write refuses a new entry that fw4 would leave out of the set. fw4 also leaves out a prefix or a range in a set of ip or mac that a rule of an nftables include fills, and one that crosses another in a set of several fields."
+					},
+					"maxelem": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Most elements that the set holds. Unset or 0 sets no limit, and nft takes no number above 4294967295. nft refuses the whole ruleset when the entries and `loadfile` hold more. A write refuses a number below that of the entries, where each prefix and each range counts as one, also when nft would merge them. uapi does not count the lines of `loadfile`, so leave room for them.",
+						"minimum": 0,
+						"maximum": 4294967295
+					},
+					"timeout": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Seconds until nftables removes an element, also one of `entry` and `loadfile`, which come back with the next reload of the firewall. 0 keeps the elements, and lets a rule add one with its own timeout. Unset, elements do not expire.",
+						"minimum": 0,
+						"maximum": 4294967
+					},
+					"counters": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Count the packets and bytes of each element. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"loadfile": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Absolute path of a file with more entries, one on each line, which fw4 reads as root at each start and reload. It skips an empty line, one that starts with #, and one that is no entry of the set. A missing file is no error. LuCI uploads such files to /etc/luci-uploads. uapi does not read the file, and does not check its lines.",
+						"pattern": "^/"
+					}
+				},
+				"required": [
+					"name",
+					"match"
+				]
+			},
+			"FirewallIpsetsPatch": {
+				"type": "object",
+				"description": "Merge-patch body (RFC 7396): any subset of FirewallIpsetsRequest, which describes the fields.",
+				"properties": {
+					"id": {
+						"type": "string",
+						"pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+					},
+					"name": {
+						"type": [
+							"string",
+							"null"
+						],
+						"pattern": "^[a-zA-Z_.][a-zA-Z0-9/_.-]*$"
+					},
+					"comment": {
+						"type": [
+							"string",
+							"null"
+						],
+						"maxLength": 128
+					},
+					"enabled": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"family": {
+						"type": [
+							"string",
+							"null"
+						],
+						"enum": [
+							"any",
+							"ipv4",
+							"ipv6",
+							null
+						]
+					},
+					"match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"enum": [
+								"ip",
+								"port",
+								"mac",
+								"net",
+								"src_ip",
+								"src_port",
+								"src_mac",
+								"src_net",
+								"dest_ip",
+								"dest_port",
+								"dest_mac",
+								"dest_net",
+								"dst_ip",
+								"dst_port",
+								"dst_mac",
+								"dst_net"
+							]
+						}
+					},
+					"entry": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"maxelem": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 4294967295
+					},
+					"timeout": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 4294967
+					},
+					"counters": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"loadfile": {
+						"type": [
+							"string",
+							"null"
+						],
+						"pattern": "^/"
 					}
 				}
 			},

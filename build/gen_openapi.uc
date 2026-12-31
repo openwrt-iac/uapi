@@ -31,6 +31,7 @@ const ENDPOINTS = [
 	// recorded decision rather than a thing someone renames on sight.
 	{ path: "/firewall/nat",          file: "firewall.nat.uc",          kind: "crud", domain: "firewall", subresource: "nat" },
 	{ path: "/firewall/forwardings",  file: "firewall.forwardings.uc",  kind: "crud", domain: "firewall", subresource: "forwardings" },
+	{ path: "/firewall/ipsets",       file: "firewall.ipsets.uc",       kind: "crud", domain: "firewall", subresource: "ipsets" },
 	{ path: "/firewall/defaults",     file: "firewall.defaults.uc",     kind: "singleton", domain: "firewall", subresource: "defaults" },
 	{ path: "/network/interfaces",       file: "network.interfaces.uc",       kind: "crud", domain: "network", subresource: "interfaces" },
 	{ path: "/network/devices",          file: "network.devices.uc",          kind: "crud", domain: "network", subresource: "devices" },
@@ -725,10 +726,11 @@ function build_collection_paths(ep) {
 // group order drives the x-tagGroups order.
 const TAGS = [
 	{ name: "Firewall / Zones",            group: "Firewall", description: "Firewall zones (`config zone`): input/output/forward policies, network lists, masquerading and its source and destination limits, mtu_fix." },
-	{ name: "Firewall / Rules",            group: "Firewall", description: "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, schedule, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`." },
+	{ name: "Firewall / Rules",            group: "Firewall", description: "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, ipset, schedule, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`." },
 	{ name: "Firewall / Redirects",        group: "Firewall", description: "Port forwards and NAT loopback (`config redirect`). Cross-refs `firewall/zones`." },
 	{ name: "Firewall / Nat",              group: "Firewall", description: "Source NAT (`config nat`): SNAT, MASQUERADE, or exemption from address rewriting, keyed on the outbound zone. Cross-refs `firewall/zones`." },
 	{ name: "Firewall / Forwardings",      group: "Firewall", description: "Zone-to-zone forwarding (`config forwarding`)." },
+	{ name: "Firewall / Ipsets",           group: "Firewall", description: "Sets of addresses, prefixes, ports or MAC addresses (`config ipset`), which `match.ipset` of `firewall/rules` and `firewall/redirects` names." },
 	{ name: "Firewall / Defaults",         group: "Firewall", description: "Global firewall defaults singleton: verdicts, syn_flood, tcp_syncookies, flow_offloading." },
 	{ name: "Network / Interfaces",        group: "Network",  description: "Network interfaces (`config interface`). proto static/dhcp/dhcpv6/pppoe/wireguard/etc. `runtime` carries ubus state." },
 	{ name: "Network / Devices",           group: "Network",  description: "Network devices (`config device`): bridges, VLAN (8021q/8021ad), macvlan, veth, tun/tap." },
@@ -1093,7 +1095,7 @@ function build_paths() {
 	paths["/uapi/diagnostics"] = {
 		"get": {
 			"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled, and a `firewall/rules` rule whose `icmp_type` holds no type of a family that the rule matches, as after a change of the family of a zone or a set. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 			"parameters": [
 				{ "name": "validate", "in": "query", "required": false,
 				  "schema": { "type": "string", "enum": ["1"] },
@@ -1546,7 +1548,7 @@ function build_schemas() {
 				// The three sweep fields appear together, and only with ?validate=1.
 				"invalid_sections": {
 					"type": "array",
-					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. Present only with ?validate=1.",
+					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled, and a `firewall/rules` rule whose `icmp_type` holds no type of a family that the rule matches, as after a change of the family of a zone or a set. A write answers 2xx for those. Present only with ?validate=1.",
 					"items": {
 						"type": "object",
 						"required": ["resource", "id", "managed", "errors"],

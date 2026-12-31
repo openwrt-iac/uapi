@@ -585,11 +585,11 @@ time and not at another, so the peer still takes a write while it holds one.
 Three things worth knowing:
 
 - **Opt-in on purpose.** Each resource walks its own uci package, so a package
-  is traversed once per resource that lives in it, six times for `firewall` and
-  `network`. The cost therefore scales with the number of sections in the
-  configuration, not with a fixed overhead: the 42 resources that it sweeps
-  over a stock-sized configuration measured about 90 ms, and a router with a
-  large firewall will be slower. `/uapi/diagnostics` is what a monitoring
+  is traversed once per resource that lives in it, seven times for `firewall`
+  and six for `network`. The cost therefore scales with the number of sections
+  in the configuration, not with a fixed overhead: the 42 resources that 4.1.0
+  swept over a stock-sized configuration measured about 90 ms, and a router with
+  a large firewall will be slower. `/uapi/diagnostics` is what a monitoring
   system polls on an interval, so without `?validate=1` the response is
   unchanged and costs nothing extra.
 - **Scoped per resource.** The endpoint needs `uapi:diagnostics:ro`, and each
