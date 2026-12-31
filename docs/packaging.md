@@ -259,6 +259,9 @@ rest to a background process in the root cgroup. It waits until no apk runs,
 and 2 s more, which leaves the time for the answer to the browser. The `prerm`
 does the same with its reload. openwrt/openwrt#26470 moves apk and its callers
 out of the cgroup before uhttpd stops, but the caller still gets no answer.
+The process looks for apk again after the 2 s, but it does not hold the lock of
+apk. So the stop kills an apk that LuCI or uapi starts between that last look
+and the stop.
 
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for

@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.0] - 2027-01-01
+
+The API models more of what LuCI shows for the firewall, DHCP, DNS and Wi-Fi. A
+PUT of the read of a stock firewall rule no longer removes its `icmp_type` or
+its `limit`.
+
 ### Added
 
 - **`dhcp/odhcpd` models `leasedir`**, the directory where odhcpd of OpenWrt
@@ -88,8 +94,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **LuCI and `POST /packages/installed` have 2 s to answer before uhttpd
-  restarts**, after an install, an upgrade or a removal of uapi. The restart
+- **LuCI and the `/packages/installed` endpoints have 2 s to answer before
+  uhttpd restarts**, after an install, an upgrade or a removal of uapi. The restart
   came between 0 and 2 s after the end of apk, so it could cut off the answer
   to an operation that had succeeded. (#529)
 - **The `expires_at` of an address that a host registered with odhcpd is the end
