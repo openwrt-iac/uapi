@@ -42,9 +42,11 @@ transaction takes its snapshot after `fn` has written. This is the difference
 between covering 30% and covering the transaction recipe's failure paths
 (specifically the snapshot-restore rollback, which is hard to trigger
 naturally). `wep_support()` checks for the ucode wifi-scripts and asks hostapd
-or wpa_supplicant for WEP, and the stub answers it from its `features`. The stub
-cannot show what `bus.connect()` itself does, so `tests/unit/bus_test.uc` also
-runs `connect()` with a fake ubus, a fake uci module, and real files for the
+or wpa_supplicant for WEP. `daemon_feature()` asks one of them for any feature,
+and answers null for a daemon that is not installed. The stub answers both from
+its `features`. The stub cannot show what `bus.connect()` itself does, so
+`tests/unit/bus_test.uc` also runs `connect()` with a fake ubus, a fake uci
+module, and real files for the
 restore. CI's ucode has no uci module, which is why the fake exists. The fake
 keeps only what those tests need from libuci: a load by name, also on first use,
 applies what a shell staged and reads an override in place of the file, a load

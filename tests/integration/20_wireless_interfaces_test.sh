@@ -227,6 +227,29 @@ echo "$r" | jq -e '.ft_psk_generate_local == false' >/dev/null || fail "ft_psk_g
 [ "$daemon" = 0 ] || wait_for "hostapd did not get the key holders that wifi-scripts derives" \
 	"$SSH 'cat /var/run/hostapd-*.conf' | grep -q '^r0kh=ff:ff:ff:ff:ff:ff \*'"
 
+# wifi-scripts writes the 802.11k reports for any hostapd, and the 802.11v flags only suit the full
+# one, which answers -veap. With a smaller one the write is refused, and hostapd keeps its config.
+echo "--- the 802.11k and 802.11w options reach hostapd's config, and 802.11v needs the full hostapd ---"
+hapd_conf() { $SSH 'cat /var/run/hostapd-*.conf 2>/dev/null' | grep -qx "$1"; }
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" \
+	-d '{"ieee80211k":true,"rrm_beacon_report":false,"ieee80211w":1,"ieee80211w_max_timeout":2000}')
+echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH of the 802.11k and 802.11w options: $r"
+[ "$($SSH "uci get wireless.$nid.ieee80211w_max_timeout")" = 2000 ] || fail "ieee80211w_max_timeout was not stored"
+if [ "$daemon" = 1 ]; then
+	for l in rrm_neighbor_report=1 rrm_beacon_report=0 ieee80211w=1 assoc_sa_query_max_timeout=2000; do
+		wait_for "hostapd did not get $l" "hapd_conf $l"
+	done
+fi
+want=200
+$SSH '[ ! -e /usr/sbin/hostapd ] || /usr/sbin/hostapd -veap' >/dev/null 2>&1 || want=422
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" -d '{"bss_transition":true}')
+echo "$r" | tail -1 | grep -q "^$want$" || fail "PATCH of bss_transition expected $want: $r"
+[ "$daemon" = 0 ] || [ "$want" = 422 ] || wait_for "hostapd did not get bss_transition" "hapd_conf bss_transition=1"
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" \
+	-d '{"ieee80211k":null,"rrm_beacon_report":null,"ieee80211w":null,"ieee80211w_max_timeout":null,"bss_transition":null}')
+echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH that clears the options: $r"
+[ -z "$($SSH "uci show wireless.$nid" | grep -E 'ieee80211[kw]|rrm_|bss_transition')" ] || fail "a null did not remove the options"
+
 # netifd sets up no SSID of a disabled radio, so a stored value that wifi-scripts refuses is dormant
 # there, and the write that turns the radio on is the one that makes the daemon read it.
 echo "--- a radio does not come on while an enabled SSID of it holds a value that wifi-scripts refuses ---"

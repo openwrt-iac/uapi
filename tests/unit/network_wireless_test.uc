@@ -1386,3 +1386,130 @@ t.describe('wireless.interfaces WEP needs WEP in the daemon of the mode', () => 
 		t.assert_deep_equal(asked, [ 'hostapd' ]);
 	});
 });
+
+t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let ifaces = handler.make(wiface, { tx });
+	const VALUES = {
+		ieee80211k: true, rrm_neighbor_report: false, rrm_beacon_report: true, bss_transition: true,
+		wnm_sleep_mode: true, wnm_sleep_mode_no_keys: true, time_advertisement: 2, time_zone: 'CET-1CEST,M3.5.0,M10.5.0/3',
+		proxy_arp: true, ieee80211w: 0, ieee80211w_max_timeout: 2000, ieee80211w_retry_timeout: 300, ocv: 2,
+	};
+	const STORED = {
+		ieee80211k: '1', rrm_neighbor_report: '0', rrm_beacon_report: '1', bss_transition: '1',
+		wnm_sleep_mode: '1', wnm_sleep_mode_no_keys: '1', time_advertisement: '2', time_zone: 'CET-1CEST,M3.5.0,M10.5.0/3',
+		proxy_arp: '1', ieee80211w: '0', ieee80211w_max_timeout: '2000', ieee80211w_retry_timeout: '300', ocv: '2',
+	};
+	const UNSET = {
+		ieee80211k: false, rrm_neighbor_report: null, rrm_beacon_report: null, bss_transition: false,
+		wnm_sleep_mode: false, wnm_sleep_mode_no_keys: false, time_advertisement: 0, time_zone: null,
+		proxy_arp: false, ieee80211w: null, ieee80211w_max_timeout: 1000, ieee80211w_retry_timeout: 201, ocv: 0,
+	};
+	const WNM = [ 'bss_transition', 'wnm_sleep_mode', 'wnm_sleep_mode_no_keys', 'proxy_arp' ];
+	const FULL = { hostapd: [ 'eap', 'ocv' ], wpa_supplicant: [ 'eap', 'ocv' ] };
+	const MINI = { hostapd: [ 'sae' ], wpa_supplicant: [ 'sae' ] };
+	function box(features, options) {
+		return ubus.stub({ features, uci: { wireless: { w1: {
+			'.type': 'wifi-iface', '.anonymous': false, device: 'radio0', mode: 'ap', ssid: 'home', encryption: 'none', ...options,
+		} } } });
+	}
+	function only(o) {
+		let out = {};
+		for (let k in VALUES) if (exists(o, k)) out[k] = o[k];
+		return out;
+	}
+	let stored = (c) => only(c._state.uci.wireless.w1);
+	let fields = (r) => map(r.body?.errors ?? [], (e) => [ e.field, e.code ]);
+
+	t.it('a create stores each option, and a read gives it back', () => {
+		let c = box(FULL, {});
+		let r = ifaces.create(c, ctx, { id: 'w2', device: 'radio0', mode: 'ap', ssid: 'x', encryption: 'none', ...VALUES });
+		t.assert_equal(r.status, 200, sprintf("%J", r.body));
+		t.assert_deep_equal(only(c._state.uci.wireless.w2), STORED);
+		t.assert_deep_equal(only(r.body), VALUES);
+	});
+
+	t.it('an unset option reads as what the platform does, and a write stores none of them', () => {
+		let c = box(FULL, {});
+		t.assert_deep_equal(only(ifaces.get_one(c, ctx, 'w1').body), UNSET);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200);
+		t.assert_deep_equal(stored(c), {});
+	});
+
+	t.it('a PATCH with null and a PUT that leaves it out both remove each option', () => {
+		let nulls = {};
+		for (let k in VALUES) nulls[k] = null;
+		let c = box(FULL, STORED);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', nulls).status, 200);
+		t.assert_deep_equal(stored(c), {});
+		c = box(FULL, STORED);
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', { device: 'radio0', mode: 'ap', ssid: 'home', encryption: 'none' }).status, 200);
+		t.assert_deep_equal(stored(c), {});
+		c = box(FULL, STORED);
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200);
+		t.assert_deep_equal(stored(c), STORED);
+	});
+
+	t.it('off removes an option whose line a small hostapd refuses, and stores 0 for a report', () => {
+		let c = box(MINI, STORED);
+		let off = { ocv: 0, time_advertisement: 0, ieee80211k: false, rrm_beacon_report: false };
+		for (let f in WNM) off[f] = false;
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', off).status, 200);
+		t.assert_deep_equal(stored(c), { rrm_neighbor_report: '0', rrm_beacon_report: '0', time_zone: STORED.time_zone,
+		                                 ieee80211w: '0', ieee80211w_max_timeout: '2000', ieee80211w_retry_timeout: '300' });
+	});
+
+	t.it('refuses a value that the platform refuses', () => {
+		for (let p in [ [ 'time_advertisement', 1, 'not_in_enum' ], [ 'ieee80211w', 3, 'not_in_enum' ], [ 'ocv', 3, 'not_in_enum' ],
+		                [ 'ieee80211w_max_timeout', 0, 'out_of_range' ], [ 'ieee80211w_retry_timeout', 0, 'out_of_range' ],
+		                [ 'ieee80211w_max_timeout', 4294967296, 'out_of_range' ], [ 'ieee80211w_retry_timeout', 4294967296, 'out_of_range' ],
+		                [ 'time_zone', 'UTC', 'invalid_format' ], [ 'time_zone', "UTC0\nssid2=x", 'invalid_format' ] ])
+			t.assert_deep_equal(fields(ifaces.patch(box(FULL, {}), ctx, 'w1', { [p[0]]: p[1] })), [ [ p[0], p[2] ] ], sprintf("%J", p));
+	});
+
+	t.it('a stored timeout that stops the radio is swept, and the radio does not come on with it', () => {
+		let radios = handler.make(widev, { tx });
+		for (let f in [ 'ieee80211w_max_timeout', 'ieee80211w_retry_timeout' ])
+			for (let v in [ '0', '4294967296' ])
+				for (let mode in [ 'ap', 'sta', 'adhoc', 'mesh', 'monitor' ]) {
+					let c = box(FULL, { mode, [f]: v });
+					c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g' };
+					t.assert_deep_equal(map(ifaces.sweep(c), (s) => map(s.errors, (e) => [ e.field, e.code, e.live ])),
+					                    [ [ [ f, 'out_of_range', mode != 'monitor' ] ] ], mode);
+					t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { ssid: 'other' })), [ [ f, 'out_of_range' ] ], mode);
+					t.assert_equal(ifaces.patch(c, ctx, 'w1', { [f]: 4294967295 }).status, 200, mode);
+					c._state.uci.wireless.w1[f] = v;
+					c._state.uci.wireless.radio0.disabled = '1';
+					t.assert_equal(ifaces.sweep(c)[0].errors[0].live, false);
+					let r = radios.patch(c, ctx, 'radio0', { disabled: false });
+					t.assert_equal(r.status, mode == 'monitor' ? 200 : 422, mode);
+				}
+	});
+
+	t.it('a hostapd without an option refuses its config, so a write that turns the option on is refused', () => {
+		for (let f in WNM) {
+			t.assert_deep_equal(fields(ifaces.patch(box(MINI, {}), ctx, 'w1', { [f]: true })), [ [ f, 'conflict' ] ], f);
+			t.assert_equal(ifaces.patch(box(FULL, {}), ctx, 'w1', { [f]: true }).status, 200, f);
+			t.assert_equal(ifaces.patch(box({}, {}), ctx, 'w1', { [f]: true }).status, 200, f + ' with no hostapd installed');
+			t.assert_equal(ifaces.patch(box(MINI, { mode: 'sta' }), ctx, 'w1', { [f]: true }).status, 200, f + ' of a station');
+			let c = box(MINI, { [f]: '1' });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, 'stored ' + f);
+			t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200, 'PUT of the read with ' + f);
+			t.assert_deep_equal(ifaces.sweep(c), [], f);
+			t.assert_deep_equal(fields(ifaces.patch(box(MINI, { mode: 'sta', [f]: '1' }), ctx, 'w1', { mode: 'ap' })), [ [ f, 'conflict' ] ], f);
+		}
+	});
+
+	t.it('ocv needs OCV in the daemon of the mode, and 2 needs mode ap', () => {
+		for (let p in [ [ 'ap', 'hostapd', 'wpa_supplicant' ], [ 'sta', 'wpa_supplicant', 'hostapd' ],
+		                [ 'adhoc', 'wpa_supplicant', 'hostapd' ], [ 'mesh', 'wpa_supplicant', 'hostapd' ] ]) {
+			let has = { [p[1]]: [ 'ocv' ], [p[2]]: [] }, lacks = { [p[1]]: [], [p[2]]: [ 'ocv' ] };
+			t.assert_equal(ifaces.patch(box(has, { mode: p[0] }), ctx, 'w1', { ocv: 1 }).status, 200, p[0]);
+			t.assert_deep_equal(fields(ifaces.patch(box(lacks, { mode: p[0] }), ctx, 'w1', { ocv: 1 })), [ [ 'ocv', 'conflict' ] ], p[0]);
+			t.assert_deep_equal(fields(ifaces.patch(box(has, { mode: p[0] }), ctx, 'w1', { ocv: 2 })),
+			                    p[0] == 'ap' ? [] : [ [ 'ocv', 'conflict' ] ], p[0]);
+		}
+		t.assert_equal(ifaces.patch(box(FULL, { mode: 'sta', ocv: '2' }), ctx, 'w1', { ssid: 'other' }).status, 200);
+	});
+});

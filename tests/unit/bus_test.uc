@@ -989,3 +989,16 @@ t.describe('bus.connect, the reload fields of a raw write', () => {
 		}
 	});
 });
+
+t.describe('bus.connect daemon_feature', () => {
+	t.it('answers null for a daemon that is not installed, and no WEP', () => {
+		let conn = connect_to({ files: {}, staged: {} });
+		t.assert_equal(conn.daemon_feature('uapi-no-such-daemon', 'eap'), null);
+		t.assert_equal(conn.wep_support('uapi-no-such-daemon'), false);
+	});
+	t.it('answers from the exit code of the probe', () => {
+		let conn = connect_to({ files: {}, staged: {} });
+		t.assert_equal(conn.daemon_feature('../../bin/true', 'eap'), true);
+		t.assert_equal(conn.daemon_feature('../../bin/false', 'eap'), false);
+	});
+});

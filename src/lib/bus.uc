@@ -105,7 +105,7 @@ function connect(opts) {
 	// libuci commits a package loaded by path by writing the copy that it holds, where it reads a
 	// package loaded by name again and replays the delta. So the commit reloads the file and
 	// replays the writes kept here, and a commit by LuCI or a shell while the request ran stays.
-	let writes = {}, changed = {}, wep = {};
+	let writes = {}, changed = {}, features = {};
 	function load(pkg) {
 		if (writes[pkg] == null && loadable(pkg) && cursor.load(config_dir + "/" + pkg))
 			writes[pkg] = [];
@@ -116,6 +116,13 @@ function connect(opts) {
 		delete writes[pkg];
 		delete changed[pkg];
 		return true;
+	}
+	function daemon_feature(daemon, feature) {
+		let path = "/usr/sbin/" + daemon, key = daemon + " " + feature;
+		if (!exists(features, key))
+			features[key] = (fs_mod.stat(path) == null) ? null
+			                : system(sprintf("%s -v%s >/dev/null 2>&1", path, feature)) == 0;
+		return features[key];
 	}
 	function loaded(pkg) {
 		if (!load(pkg))
@@ -243,14 +250,14 @@ function connect(opts) {
 			if (!load(pkg)) return null;
 			return cursor.foreach(pkg, sec_type, fn);
 		},
+		// The probe of LuCI's getFeatures: whether hostapd or wpa_supplicant is built with a feature,
+		// or null when it is not installed. A request probes each once.
+		daemon_feature: daemon_feature,
 		// The ucode wifi-scripts, which OpenWrt builds by default, give the daemon no WEP key, so the
 		// SSID runs open whatever the daemon supports. The shell scripts set WEP up when the
-		// daemon has it, which the -vwep probe of LuCI's getFeatures finds. A request probes each once.
+		// daemon has it.
 		wep_support: function(daemon) {
-			if (!exists(wep, daemon))
-				wep[daemon] = fs_mod.stat("/usr/share/ucode/wifi/ap.uc") == null
-				              && system(sprintf("/usr/sbin/%s -vwep >/dev/null 2>&1", daemon)) == 0;
-			return wep[daemon];
+			return fs_mod.stat("/usr/share/ucode/wifi/ap.uc") == null && daemon_feature(daemon, "wep") === true;
 		},
 	};
 }
@@ -392,6 +399,9 @@ function stub(initial) {
 			return true;
 		},
 
+		daemon_feature: function(daemon, feature) {
+			return exists(st.features, daemon) ? index(st.features[daemon], feature) >= 0 : null;
+		},
 		wep_support: function(daemon) {
 			return index(st.features[daemon] ?? [], "wep") >= 0;
 		},
