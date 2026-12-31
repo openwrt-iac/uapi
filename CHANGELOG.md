@@ -50,6 +50,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ndproxy_routing`, `ndproxy_slave`, `dns_service`, `dnr`, `ntp` and
   `ipv6_only_preferred`. A write refuses an `ntp` entry of `0.0.0.0` or `::`,
   for which odhcpd drops the whole interface. (#534)
+- **`dhcp/dnsmasq` models more DNS settings of LuCI's form**: `strictorder`,
+  `allservers`, `min_cache_ttl`, `max_cache_ttl`, `nonegcache`,
+  `rebind_domain`, `rebind_localhost`, `localservice`, `localise_queries`,
+  `filter_a`, `filter_aaaa`, `bogusnxdomain`, `logqueries`, `dnsforwardmax`,
+  `ednspacket_max`, `queryport`, `addnhosts`, `nohosts`, `interface`,
+  `notinterface` and `listen_address`. A write refuses a value with which
+  dnsmasq does not start or crashes. (#535)
 
 ### Removed
 
