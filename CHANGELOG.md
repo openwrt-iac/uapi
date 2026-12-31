@@ -27,6 +27,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `1000/sec`. OpenWrt sets `limit` on its rules Allow-ICMPv6-Input and
   Allow-ICMPv6-Forward, and until now a PUT of the read removed it. A PUT of the
   read of each stock rule now keeps every option. (#539)
+- **`firewall/zones` models `masq6`, `masq_src`, `masq_dest` and
+  `masq_allow_invalid`**, as LuCI's fields. `masq_src` and `masq_dest` are lists
+  that limit the masquerading, and a leading `!` negates an entry. A write
+  refuses an entry that fw4 cannot resolve, since fw4 then skips the whole zone.
+  (#540)
 
 ### Removed
 

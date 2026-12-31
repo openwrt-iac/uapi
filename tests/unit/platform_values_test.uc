@@ -21,6 +21,8 @@ const ROWS = [
 	[ "firewall.zones.uc", "z1", "output", "rej", "output_policy" ],
 	[ "firewall.zones.uc", "z1", "family", "inet", "family" ],
 	[ "firewall.zones.uc", "z1", "name", "pro.be", "name" ],
+	[ "firewall.zones.uc", "z1", "masq_src", "lan !wan", "masq_src" ],
+	[ "firewall.zones.uc", "z1", "masq_dest", [ "! 10.0.0.0/255.0.0.0", "fd00::/8" ], "masq_dest" ],
 	[ "firewall.forwardings.uc", "f1", "family", "all", "family" ],
 	[ "firewall.nat.uc", "n1", "target", "snat", "target" ],
 	[ "firewall.nat.uc", "n1", "target", "NPT", "target", { snat_ip: "2001:db8:1::/48", src_ip: "2001:db8:2::/48" } ],
