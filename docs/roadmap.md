@@ -7,6 +7,9 @@ change would take. Update this file when an item moves between sections.
 
 The section of each release in `CHANGELOG.md` is the full record.
 
+- [4.2.0][r420]: every option of the stock firewall rules, masquerading, log and
+  schedule fields of the firewall, router advertisement and DHCPv6 settings, DNS
+  settings of dnsmasq, 802.11k/v/w, and `leasedir` of odhcpd.
 - [4.1.0][r410]: `dhcp/domains` and `dhcp/cnames`, the output of apk and the
   cause of a failed reload kept for the writer and out of syslog.
 - [4.0.0][r400]: the `/api/v4` mount, reads that follow the daemons, the
@@ -21,6 +24,7 @@ The section of each release in `CHANGELOG.md` is the full record.
 - [2.0.0][r200]: the 35-item consolidation behind the v2 major.
 - [1.2.0][r120]: ETags, the schema type check and the per-package locks.
 
+[r420]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#420---2027-01-01
 [r410]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#410---2026-12-01
 [r400]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#400---2026-11-23
 [r350]: https://github.com/openwrt-iac/uapi/blob/main/CHANGELOG.md#350---2026-11-21
