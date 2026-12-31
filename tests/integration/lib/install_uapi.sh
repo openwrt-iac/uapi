@@ -22,7 +22,11 @@ push_file_to_vm() {
 
 ensure_wireless_radio() {
 	if $SSH 'ls /sys/class/ieee80211/ 2>/dev/null | grep -q .'; then return 0; fi
-	$SSH 'apk add kmod-mac80211-hwsim 2>&1 | tail -3' >/dev/null 2>&1 || return 1
+	local out n=1
+	until out=$($SSH 'apk add kmod-mac80211-hwsim 2>&1'); do
+		[ $n -lt 5 ] || { printf '%s\n' "$out" | tail -5; return 1; }
+		n=$((n + 1))
+	done
 	$SSH 'modprobe mac80211_hwsim radios=1' || return 1
 	# The module registers its radios through netlink, which a snapshot image
 	# has taken 10 s and more to finish: too short a wait reads as no radio.
