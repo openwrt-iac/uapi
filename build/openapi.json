@@ -30,7 +30,7 @@
 		},
 		{
 			"name": "Firewall / Rules",
-			"description": "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`."
+			"description": "Firewall rules (`config rule`): nested `match` block for src/dest zone, IPs, ports, proto, ICMP type, family, mark, dscp, schedule, plus the MARK and DSCP targets and their `set_*` values. Cross-refs `firewall/zones`."
 		},
 		{
 			"name": "Firewall / Redirects",
@@ -28837,6 +28837,61 @@
 									"null"
 								],
 								"description": "Match DSCP class or value, optionally negated with a leading '!'"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					},
@@ -29117,6 +29172,61 @@
 								],
 								"pattern": "^(![ \t]*)?([Cc][Ss][0-7]|[Bb][Ee]|[Ll][Ee]|[Aa][Ff][1-4][1-3]|[Ee][Ff]|0[xX][0-9a-fA-F]{1,2}|[0-9]{1,2})$",
 								"description": "Match DSCP class or value, optionally negated with a leading '!'"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					}
@@ -29379,6 +29489,54 @@
 									"null"
 								],
 								"pattern": "^(![ \t]*)?([Cc][Ss][0-7]|[Bb][Ee]|[Ll][Ee]|[Aa][Ff][1-4][1-3]|[Ee][Ff]|0[xX][0-9a-fA-F]{1,2}|[0-9]{1,2})$"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								}
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								]
 							}
 						}
 					}
@@ -29973,6 +30131,61 @@
 									"null"
 								],
 								"description": "Match fwmark as value or value/mask, optionally negated with a leading '!'"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					},
@@ -30218,6 +30431,61 @@
 								],
 								"pattern": "^(![ \t]*)?(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})(/(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10}))?$",
 								"description": "Match fwmark as value or value/mask, optionally negated with a leading '!'"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					},
@@ -30442,6 +30710,54 @@
 									"null"
 								],
 								"pattern": "^(![ \t]*)?(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10})(/(0[xX][0-9a-fA-F]{1,8}|[0-9]{1,10}))?$"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								}
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								]
 							}
 						}
 					},
@@ -30620,6 +30936,61 @@
 									null
 								],
 								"description": "Restrict to an address family. Unset means IPv4 only, which is firewall4's backwards-compatible default for NAT; set 'any' for dual-stack"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					},
@@ -30814,6 +31185,61 @@
 									null
 								],
 								"description": "Restrict to an address family. Unset means IPv4 only, which is firewall4's backwards-compatible default for NAT; set 'any' for dual-stack"
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match from this moment on, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0."
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match up to this moment, a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0. It must not be before `start_date`."
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day from this time on, a time of the day as hh:mm:ss, where the seconds and the minutes are optional."
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								],
+								"description": "Match each day up to this time, a time of the day as hh:mm:ss, where the seconds and the minutes are optional. When it is before `start_time`, the match runs over midnight."
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								},
+								"description": "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves."
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
+								],
+								"default": false,
+								"description": "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option."
 							}
 						}
 					}
@@ -30985,6 +31411,54 @@
 									"ipv4",
 									"ipv6",
 									null
+								]
+							},
+							"start_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_date": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"start_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"stop_time": {
+								"type": [
+									"string",
+									"null"
+								]
+							},
+							"weekdays": {
+								"type": [
+									"array",
+									"null"
+								],
+								"items": {
+									"type": "string",
+									"enum": [
+										"Mon",
+										"Tue",
+										"Wed",
+										"Thu",
+										"Fri",
+										"Sat",
+										"Sun"
+									]
+								}
+							},
+							"utc_time": {
+								"type": [
+									"boolean",
+									"null"
 								]
 							}
 						}

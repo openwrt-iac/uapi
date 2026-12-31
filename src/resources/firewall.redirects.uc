@@ -46,6 +46,7 @@ function fromUci(section) {
 			proto: values.as_word_list_or_null(section.proto),
 			family: values.fw_family(section.family) ?? "any",
 			mark: section.mark ?? null,
+			...values.schedule_from_uci(section),
 		},
 		reflection: fw_bool(section.reflection, null),
 		reflection_src: values.fw_enum(section.reflection_src, keys(VALID_REFLECTION_SRC)) ?? null,
@@ -62,6 +63,7 @@ function toUci(json) {
 	out.log = is_set(json.log) ? json.log : [];
 	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
+	out = { ...out, ...values.schedule_to_uci(m) };
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
 	for (let key in SCALAR_MATCH_KEYS) {
@@ -90,6 +92,7 @@ function validate(json, conn, id, delta, partial) {
 		push(errs, { field: "match", code: "invalid_type", message: "must be an object" });
 		return errs;
 	}
+	values.schedule_errors(errs, json, conn, id, delta, partial);
 
 	values.require_present(errs, m, "src_zone", "match.src_zone");
 
@@ -236,6 +239,7 @@ return {
 				family:    { type: "string", enum: keys(VALID_FAMILIES), default: "any" },
 				mark:      { type: ["string", "null"], pattern: values.MARK_MATCH_RE,
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
+				...values.schedule_schema(),
 			},
 		},
 		reflection: { "x-uapi-read-nullable": true, type: "boolean",

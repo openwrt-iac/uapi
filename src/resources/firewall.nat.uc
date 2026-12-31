@@ -37,6 +37,7 @@ function fromUci(section) {
 			// on a nat section as IPv4-only for backwards compatibility, so
 			// synthesizing "any" here would misreport what the box does.
 			family: values.fw_family(section.family) ?? null,
+			...values.schedule_from_uci(section),
 		},
 		runtime: {},
 	};
@@ -51,6 +52,7 @@ function toUci(json) {
 	if (is_set(json.snat_port)) out.snat_port = json.snat_port;
 	out.log = is_set(json.log) ? json.log : [];
 	let m = json.match ?? {};
+	out = { ...out, ...values.schedule_to_uci(m) };
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.device)) out.device = m.device;
 	if (is_set(m.src_ip)) out.src_ip = m.src_ip;
@@ -83,6 +85,7 @@ function validate(json, conn, id, delta, partial) {
 		             message: "must be an object" });
 		return errs;
 	}
+	values.schedule_errors(errs, json, conn, id, delta, partial);
 
 	let snat_ip = is_set(json.snat_ip);
 	let snat_port = is_set(json.snat_port);
@@ -209,6 +212,7 @@ return {
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
 				family:    { type: ["string", "null"], enum: [...keys(VALID_FAMILIES), null],
 				             description: "Restrict to an address family. Unset means IPv4 only, which is firewall4's backwards-compatible default for NAT; set 'any' for dual-stack" },
+				...values.schedule_schema(),
 			},
 		},
 	},

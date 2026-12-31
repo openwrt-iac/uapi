@@ -56,6 +56,17 @@ assert_fw4_emits "limit rate 7/minute" 'log prefix "uapi ping: "'
 assert_fw4_loads
 badlog=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"log": "$uapi"}')
 echo "$badlog" | tail -1 | grep -q '^422$' || fail "log prefix with a variable expected 422: $badlog"
+
+echo "--- a schedule reaches the ruleset, and swapped dates are a 422 ---"
+timed=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{
+	"log": null, "log_limit": null,
+	"match": {"weekdays": ["Mon", "Sat"], "start_time": "08:30", "stop_time": "18:00", "start_date": "2026-01-02"}
+}')
+echo "$timed" | tail -1 | grep -q '^200$' || fail "PATCH of the schedule expected 200: $timed"
+assert_fw4_emits "!fw4: uapi_icmp_type" 'meta time >= "2026-01-02 00:00:00" meta hour "08:30:00"-"18:00:00" meta day { "Monday", "Saturday" }'
+assert_fw4_loads
+swapped=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"match": {"stop_date": "2026-01-01"}}')
+echo "$swapped" | tail -1 | grep -q '^422$' || fail "stop_date before start_date expected 422: $swapped"
 call -X DELETE "$URL/firewall/rules/$ping_id" | tail -1 | grep -q '^204$' || fail "icmp_type rule DELETE failed"
 
 echo "--- limit and limit_burst reach the ruleset ---"

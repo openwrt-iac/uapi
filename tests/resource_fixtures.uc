@@ -59,7 +59,8 @@ const CASES = [
 		file: "firewall.rules.uc", id: "r1", pkg: "firewall",
 		modify: { key: "target", value: "REJECT" },
 		section: { enabled: '0', '.type': 'rule', target: 'ACCEPT', src: 'wan', proto: ['tcp'], dest_port: ['22'],
-		           limit: '10/minute', limit_burst: '5', log: '1', log_limit: '5/second' },
+		           limit: '10/minute', limit_burst: '5', log: '1', log_limit: '5/second',
+		           weekdays: 'Mon Tue', start_time: '08:00', stop_time: '18:30:15', start_date: '2026-01-01', stop_date: '2026-12-31T23:59', utc_time: '1' },
 	},
 	{
 		file: "firewall.rules.uc", id: "r2", pkg: "firewall",
@@ -69,12 +70,14 @@ const CASES = [
 		file: "firewall.redirects.uc", id: "d1", pkg: "firewall",
 		section: { enabled: '0', '.type': 'redirect', target: 'SNAT', src: 'wan', dest: 'lan',
 		           src_dip: '10.0.0.5', src_dport: '8080', limit: '10/minute', limit_burst: '5',
-		           log: 'redirected: ', log_limit: '5' },
+		           log: 'redirected: ', log_limit: '5',
+		           weekdays: 'Mon Tue', start_time: '08:00', stop_time: '18:30:15', start_date: '2026-01-01', stop_date: '2026-12-31T23:59', utc_time: '1' },
 	},
 	{
 		file: "firewall.nat.uc", id: "n1", pkg: "firewall",
 		section: { enabled: '0', '.type': 'nat', target: 'SNAT', src: 'wan', snat_ip: '10.0.0.1',
-		           limit: '10/minute', limit_burst: '5', log: 'yes' },
+		           limit: '10/minute', limit_burst: '5', log: 'yes',
+		           weekdays: 'Mon Tue', start_time: '08:00', stop_time: '18:30:15', start_date: '2026-01-01', stop_date: '2026-12-31T23:59', utc_time: '1' },
 	},
 	{
 		file: "firewall.forwardings.uc", id: "f1", pkg: "firewall",
