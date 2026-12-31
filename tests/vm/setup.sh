@@ -10,13 +10,11 @@ MARKER=.injected-main
 KEY=id_ed25519
 
 # -z asks again for the snapshot and leaves the archive alone when the server holds no newer
-# one. curl writes no file on that 304, so a leftover partial file must not be moved in.
+# one. curl writes no file on that 304.
 echo "Downloading $IMAGE_URL"
-rm -f "$IMAGE_GZ.tmp"
 set --
 [ ! -f "$IMAGE_GZ" ] || set -- -z "$IMAGE_GZ"
-# The CDN cuts HTTP/2 streams of the snapshot image (curl 92), which killed the package job.
-curl -fsSL --http1.1 --retry 5 --retry-all-errors "$@" -o "$IMAGE_GZ.tmp" "$IMAGE_URL"
+../../tools/fetch-resume.sh "$IMAGE_URL" "$IMAGE_GZ.tmp" "$@"
 [ ! -f "$IMAGE_GZ.tmp" ] || mv "$IMAGE_GZ.tmp" "$IMAGE_GZ"
 
 # A re-download replaces the archive, so decompress and inject again: the
