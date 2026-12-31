@@ -52,6 +52,7 @@ function fromUci(section) {
 			family: values.fw_family(section.family) ?? "any",
 			mark: section.mark ?? null,
 			dscp: section.dscp ?? null,
+			...values.schedule_from_uci(section),
 		},
 		runtime: {},
 	};
@@ -68,6 +69,7 @@ function toUci(json) {
 	out.log = is_set(json.log) ? json.log : [];
 	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
+	out = { ...out, ...values.schedule_to_uci(m) };
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
 	if (type(m.src_ip) == "array" && length(m.src_ip) > 0) out.src_ip = m.src_ip;
@@ -188,6 +190,7 @@ function validate(json, conn, id, delta, partial) {
 		             message: "must be an object" });
 		return errs;
 	}
+	values.schedule_errors(errs, json, conn, id, delta, partial);
 
 	if (ZONE_REQUIRED_TARGETS[json.target] && !(is_set(m.src_zone) && !WILDCARD_ZONES[m.src_zone])) {
 		push(errs, { field: "match.src_zone", code: "required",
@@ -322,6 +325,7 @@ return {
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
 				dscp:      { type: ["string", "null"], pattern: DSCP_MATCH_RE,
 				             description: "Match DSCP class or value, optionally negated with a leading '!'" },
+				...values.schedule_schema(),
 			},
 		},
 	},

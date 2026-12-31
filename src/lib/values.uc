@@ -785,12 +785,12 @@ function string_or_null(v) {
 // The read gives null for a value that fw4 refuses, which the schema takes, so this judges each such
 // option as uci holds it. A PATCH keeps an option that the request does not name, and the sweep
 // judges what uci holds, where a PUT removes each option that it leaves out.
-function fw_refused_options(errs, conn, id, delta, partial, opts, refuses, hint) {
+function fw_refused_options(errs, conn, id, delta, partial, opts, refuses, hint, prefix) {
 	if (conn == null || id == null || partial === false) return;
 	let stored = conn.uci_get("firewall", id) ?? {};
 	for (let opt in opts)
 		if (stored[opt] != null && refuses(stored[opt]) && !exists(delta ?? {}, opt))
-			push(errs, { field: opt, code: "invalid_format", live: true,
+			push(errs, { field: (prefix ?? "") + opt, code: "invalid_format", live: true,
 			             message: "holds a value that fw4 refuses, so fw4 skips the section: send " + hint });
 }
 
@@ -942,6 +942,100 @@ function log_limit_schema(section) {
 	         description: sprintf("The most log messages of this %s, %s Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`.", section, LIMIT_FORM) };
 }
 
+// The schedule of a rule, a redirect or a nat section, which fw4 reads alike in the three. `monthdays` is
+// not here: fw4 does not support it, and skips a section that has it, except a rule that drops or rejects.
+const WEEKDAYS = [ "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" ];
+const DAY_NAMES = [ "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday" ];
+const SCHEDULE_DATES = [ "start_date", "stop_date" ];
+const SCHEDULE_TIMES = [ "start_time", "stop_time" ];
+
+// fw4's parse_weekdays: names or prefixes of names in any case, after a `!` that negates them all. null
+// for what fw4 refuses, and for the seven days negated, which match no day and which no list of days says.
+function fw_weekdays(v) {
+	if (type(v) != "string") return null;
+	let words = replace(v, /^[ \t]*!/, "");
+	let days = [];
+	for (let w in split(trim(words), /[ \t]+/)) {
+		let day = filter(DAY_NAMES, (d) => w != "" && substr(d, 0, length(w)) == lc(w))[0];
+		if (day == null) return null;
+		push(days, WEEKDAYS[index(DAY_NAMES, day)]);
+	}
+	if (words != v) days = filter(WEEKDAYS, (d) => index(days, d) < 0);
+	return (length(days) > 0) ? days : null;
+}
+
+function fw_time(v) {
+	let t = whole_match(v, /^([0-9]{1,2})(:([0-9]{1,2})(:([0-9]{1,2}))?)?$/);
+	return (t && +t[1] <= 23 && +(t[3] ?? 0) <= 59 && +(t[5] ?? 0) <= 59)
+		? { hour: +t[1], min: +(t[3] ?? 0), sec: +(t[5] ?? 0) } : null;
+}
+
+function fw_date(v) {
+	let d = whole_match(v, /^([0-9]{4})(-([0-9]{1,2})(-([0-9]{1,2})(T([0-9:]+))?)?)?$/);
+	let time = d ? fw_time(d[7] ?? "0") : null;
+	return (time && +d[1] >= 1970 && +d[1] <= 2038 && +(d[3] ?? 0) <= 12 && +(d[5] ?? 0) <= 31)
+		? timegm({ year: +d[1], mon: +(d[3] ?? 0) || 1, mday: +(d[5] ?? 0) || 1, ...time }) : null;
+}
+
+function schedule_from_uci(section) {
+	let out = {};
+	for (let opt in [ ...SCHEDULE_DATES, ...SCHEDULE_TIMES ]) out[opt] = string_or_null(section[opt]);
+	out.weekdays = fw_weekdays(section.weekdays);
+	out.utc_time = fw_bool(section.utc_time, false);
+	return out;
+}
+
+function schedule_to_uci(m) {
+	let out = {};
+	for (let opt in [ ...SCHEDULE_DATES, ...SCHEDULE_TIMES ])
+		out[opt] = (type(m[opt]) == "string" && m[opt] != "") ? m[opt] : [];
+	// fw4 skips a section with a list here, so the days are one option, as LuCI writes them.
+	out.weekdays = (type(m.weekdays) == "array" && length(m.weekdays) > 0) ? join(" ", m.weekdays) : [];
+	out.utc_time = (m.utc_time != null) ? (m.utc_time ? "1" : "0") : [];
+	return out;
+}
+
+function schedule_errors(errs, json, conn, id, delta, partial) {
+	let refused = (opts, refuses, hint) =>
+		fw_refused_options(errs, conn, id, delta?.match, partial, opts, refuses, hint, "match.");
+	refused([ ...SCHEDULE_DATES, ...SCHEDULE_TIMES ], (v) => type(v) != "string", "a string or null");
+	refused([ "weekdays" ], (v) => fw_weekdays(v) == null, "a list of days or null");
+	refused([ "utc_time" ], (v) => normalize_bool(v, null) == null, "true, false or null");
+
+	let m = json.match ?? {};
+	let set = (opt) => type(m[opt]) == "string" && m[opt] != "";
+	for (let opt in SCHEDULE_DATES)
+		if (set(opt) && fw_date(m[opt]) == null)
+			push(errs, { field: "match." + opt, code: "invalid_format",
+			             message: "must be YYYY-MM-DD from 1970 to 2038, or with a time YYYY-MM-DDThh:mm:ss, where the parts at the end are optional: fw4 skips the section otherwise" });
+	for (let opt in SCHEDULE_TIMES)
+		if (set(opt) && fw_time(m[opt]) == null)
+			push(errs, { field: "match." + opt, code: "invalid_format",
+			             message: "must be hh:mm:ss up to 23:59:59, where the seconds and the minutes are optional: fw4 skips the section otherwise" });
+
+	let start = set("start_date") ? fw_date(m.start_date) : null, stop = set("stop_date") ? fw_date(m.stop_date) : null;
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	let moved = stored == null || length(filter(SCHEDULE_DATES, (opt) => stored[opt] !== m[opt])) > 0;
+	if (start != null && stop != null && start > stop && (json.enabled !== false || moved))
+		push(errs, { field: "match.stop_date", code: "conflict",
+		             message: "is before start_date, so fw4 skips the section" });
+}
+
+function schedule_schema() {
+	let date = "a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0.";
+	let time = "a time of the day as hh:mm:ss, where the seconds and the minutes are optional.";
+	return {
+		start_date: { type: ["string", "null"], description: "Match from this moment on, " + date },
+		stop_date:  { type: ["string", "null"], description: "Match up to this moment, " + date + " It must not be before `start_date`." },
+		start_time: { type: ["string", "null"], description: "Match each day from this time on, " + time },
+		stop_time:  { type: ["string", "null"], description: "Match each day up to this time, " + time + " When it is before `start_time`, the match runs over midnight." },
+		weekdays:   { type: ["array", "null"], items: { type: "string", enum: WEEKDAYS },
+		              description: "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves." },
+		utc_time:   { "x-uapi-read-nullable": true, type: "boolean", default: false,
+		              description: "Read the dates and times above as UTC, and not as the local time of the router. The weekdays stay in local time. firewall4 before 2026-12-29 ignores this option." },
+	};
+}
+
 // fw4's parse_icmptype: a name of its ICMP table, of its ICMPv6 table or of both, case-sensitive, or a
 // number with an optional code, which it matches in both families.
 const ICMP_NAMES = {
@@ -1011,6 +1105,7 @@ return {
 	string_or_null, fw_limit, nft_overflows, fw_burst, fw_limit_errors, LIMIT_FORM,
 	fw_log_errors, log_schema, log_limit_schema,
 	match_limit_from_uci, match_limit_to_uci, match_limit_errors, match_limit_schema,
+	schedule_from_uci, schedule_to_uci, schedule_errors, schedule_schema,
 	PORT_RE, PORT_MATCH_RE, PORT_MAX, port_problem,
 	PROTO_RE, PROTO_MAX, proto_problem, port_proto_conflict, MUSL_PROTOCOLS,
 	NAME_MAX, DEVICE_MAX,

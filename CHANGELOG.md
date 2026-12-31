@@ -38,6 +38,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   refuses, 2 for those that `mtu_fix` changes. On the others it is a string, `1`
   to log with the name as the prefix, or a prefix. A write refuses a prefix or a
   rate for which nft would load no ruleset. (#541)
+- **`firewall/rules`, `firewall/redirects` and `firewall/nat` model the
+  schedule** in `match`: `start_date`, `stop_date`, `start_time`, `stop_time`,
+  `weekdays` and `utc_time`. A write refuses a value for which fw4 skips the
+  section, and a `stop_date` before the `start_date`. (#542)
 
 ### Removed
 
