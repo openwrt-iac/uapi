@@ -23,6 +23,7 @@ function fromUci(section) {
 		snat_ip: section.snat_ip ?? null,
 		snat_port: section.snat_port ?? null,
 		...values.match_limit_from_uci(section),
+		log: values.string_or_null(section.log),
 		match: {
 			src_zone: section.src ?? null,
 			device: section.device ?? null,
@@ -48,6 +49,7 @@ function toUci(json) {
 	out.enabled = (json.enabled != null) ? (json.enabled ? "1" : "0") : [];
 	if (is_set(json.snat_ip)) out.snat_ip = json.snat_ip;
 	if (is_set(json.snat_port)) out.snat_port = json.snat_port;
+	out.log = is_set(json.log) ? json.log : [];
 	let m = json.match ?? {};
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.device)) out.device = m.device;
@@ -71,6 +73,9 @@ function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled" ]);
 	values.match_limit_errors(errs, json, conn, id, delta, partial);
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log" ],
+	                          (v) => type(v) != "string", "a string or null");
+	values.fw_log_errors(errs, json, conn, id);
 
 	let m = json.match ?? {};
 	if (type(m) != "object") {
@@ -182,6 +187,7 @@ return {
 		snat_port: { type: ["string", "null"],
 		             description: "Port or port range to rewrite the source port to. Requires target SNAT" },
 		...values.match_limit_schema("NAT rule"),
+		log: values.log_schema("NAT rule"),
 		match: {
 			type: "object",
 			properties: {

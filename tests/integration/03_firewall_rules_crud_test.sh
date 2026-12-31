@@ -48,6 +48,14 @@ assert_fw4_emits "!fw4: uapi_icmp_type" "icmp type . icmp code { 3 . 4 }"
 assert_fw4_loads
 badtype=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"match": {"proto": ["tcp"]}}')
 echo "$badtype" | tail -1 | grep -q '^422$' || fail "icmp_type on tcp expected 422: $badtype"
+
+echo "--- log and log_limit reach the ruleset, and a prefix that nft refuses is a 422 ---"
+logged=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"log": "uapi ping: ", "log_limit": "7/minute"}')
+echo "$logged" | tail -1 | grep -q '^200$' || fail "PATCH of log expected 200: $logged"
+assert_fw4_emits "limit rate 7/minute" 'log prefix "uapi ping: "'
+assert_fw4_loads
+badlog=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"log": "$uapi"}')
+echo "$badlog" | tail -1 | grep -q '^422$' || fail "log prefix with a variable expected 422: $badlog"
 call -X DELETE "$URL/firewall/rules/$ping_id" | tail -1 | grep -q '^204$' || fail "icmp_type rule DELETE failed"
 
 echo "--- limit and limit_burst reach the ruleset ---"
