@@ -32,7 +32,7 @@ cleanup() {
 		uci commit network; ubus call network reload; /etc/init.d/odhcpd reload' >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
-$SSH 'apk info -e kmod-veth >/dev/null 2>&1 || apk add kmod-veth 2>&1 | tail -2'
+$SSH 'apk info -e kmod-veth >/dev/null 2>&1' || vm_apk_add kmod-veth
 $SSH 'uci set network.uapi27dev=device; uci set network.uapi27dev.type=veth; uci set network.uapi27dev.name=uapi27a
 	uci set network.uapi27dev.peer_name=uapi27b; uci set network.uapi27=interface; uci set network.uapi27.device=uapi27a
 	uci set network.uapi27.proto=static; uci set network.uapi27.ip6addr=fd27:6::1/64; uci commit network

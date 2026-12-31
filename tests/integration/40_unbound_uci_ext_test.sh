@@ -23,13 +23,7 @@ call() { curl -sS -H "$ADMIN" -w "\n%{http_code}" "$@"; }
 # neither. That is also what keeps the 503 path valid: it needs
 # /etc/init.d/unbound absent, so installing the daemon alone would break it.
 HAVE_EXT=0
-if $SSH '
-	if apk info -e unbound-uci-ext >/dev/null 2>&1; then
-		exit 0
-	fi
-	apk add unbound-daemon unbound-uci-ext 2>&1 | tail -10
-	apk info -e unbound-uci-ext >/dev/null 2>&1
-'; then
+if $SSH 'apk info -e unbound-uci-ext >/dev/null 2>&1' || vm_apk_add unbound-daemon unbound-uci-ext; then
 	HAVE_EXT=1
 else
 	echo "[40_unbound_ext] WARN: unbound-uci-ext not installable on this VM; running 503 smoke only"

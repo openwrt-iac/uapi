@@ -20,13 +20,19 @@ push_file_to_vm() {
 	$SSH "cat > $2" < "$1"
 }
 
-ensure_wireless_radio() {
-	if $SSH 'ls /sys/class/ieee80211/ 2>/dev/null | grep -q .'; then return 0; fi
-	local out n=1
-	until out=$($SSH 'apk add kmod-mac80211-hwsim 2>&1'); do
-		[ $n -lt 5 ] || { printf '%s\n' "$out" | tail -5; return 1; }
+# The feed server cuts transfers at times. The output holds every attempt, because the one that
+# installed a package can fail on another.
+vm_apk_add() {
+	local n=1
+	until $SSH "apk add $* 2>&1"; do
+		[ $n -lt 5 ] || return 1
 		n=$((n + 1))
 	done
+}
+
+ensure_wireless_radio() {
+	if $SSH 'ls /sys/class/ieee80211/ 2>/dev/null | grep -q .'; then return 0; fi
+	vm_apk_add kmod-mac80211-hwsim || return 1
 	$SSH 'modprobe mac80211_hwsim radios=1' || return 1
 	# The module registers its radios through netlink, which a snapshot image
 	# has taken 10 s and more to finish: too short a wait reads as no radio.
@@ -82,7 +88,7 @@ bootstrap_uapi() {
 
 	deps=$(package_depends)
 	[ -n "$deps" ] || fail "no DEPENDS parsed from $PKG_MAKEFILE"
-	if ! install_out=$($SSH "apk add $deps 2>&1"); then
+	if ! install_out=$(vm_apk_add "$deps"); then
 		printf '%s\n' "$install_out"
 		fail "apk add of the package DEPENDS failed on the test box"
 	fi
@@ -311,7 +317,7 @@ assert_dnsmasq_loads() {
 # a package would otherwise be a no-op on any VM already carrying the current source.
 ensure_daemon_packages() {
 	$SSH 'apk info -e lldpd >/dev/null 2>&1 && apk info -e vnstat2 >/dev/null 2>&1' && return 0
-	$SSH 'apk add lldpd vnstat2 2>&1 | tail -3' || return 1
+	vm_apk_add lldpd vnstat2 || return 1
 	$SSH 'apk info -e lldpd >/dev/null 2>&1 && apk info -e vnstat2 >/dev/null 2>&1'
 }
 
@@ -342,7 +348,7 @@ ensure_wireguard() {
 		$SSH 'ubus call network get_proto_handlers 2>/dev/null | grep -q wireguard' && return 0
 	}
 
-	$SSH 'apk add kmod-wireguard wireguard-tools 2>&1 | tail -5' || return 1
+	vm_apk_add kmod-wireguard wireguard-tools || return 1
 	$SSH '(sleep 1; /etc/init.d/network restart) >/dev/null 2>&1 &' || true
 
 	n=0
@@ -386,8 +392,8 @@ ensure_proto_handlers() {
 	local netifd
 	netifd=$($SSH 'pidof netifd')
 	# ip-full decodes tunnels too, and apk refuses ip-tiny beside it.
-	$SSH 'apk add 6in4 gre ipip vxlan kmod-dummy ucode-mod-rtnl 2>&1 | tail -3
-		modprobe dummy' || return 1
+	vm_apk_add 6in4 gre ipip vxlan kmod-dummy ucode-mod-rtnl || return 1
+	$SSH 'modprobe dummy' || return 1
 	ensure_iproute2 || return 1
 	push_file_to_vm tests/integration/lib/uapitest_proto.sh /lib/netifd/proto/uapitest.sh || return 1
 	$SSH 'chmod +x /lib/netifd/proto/uapitest.sh; (sleep 1; /etc/init.d/network restart) >/dev/null 2>&1 &' || true

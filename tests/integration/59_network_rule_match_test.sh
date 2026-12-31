@@ -36,7 +36,7 @@ cleanup
 
 # busybox ip prints tos and suppress_prefixlength but none of the other four options, so the kernel
 # dump through ucode's rtnl module is what the checks read.
-$SSH 'apk info -e ucode-mod-rtnl >/dev/null 2>&1 || apk add ucode-mod-rtnl >/dev/null 2>&1' \
+$SSH 'apk info -e ucode-mod-rtnl >/dev/null 2>&1' || vm_apk_add ucode-mod-rtnl \
 	|| fail "ucode-mod-rtnl is missing and apk could not install it, so the kernel's rules cannot be read"
 $SSH "cat > $DUMP" <<'EOF'
 let rtnl = require('rtnl');
