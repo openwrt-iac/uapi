@@ -14,8 +14,21 @@ KEY=id_ed25519
 echo "Downloading $IMAGE_URL"
 set --
 [ ! -f "$IMAGE_GZ" ] || set -- -z "$IMAGE_GZ"
-../../tools/fetch-resume.sh "$IMAGE_URL" "$IMAGE_GZ.tmp" "$@"
-[ ! -f "$IMAGE_GZ.tmp" ] || mv "$IMAGE_GZ.tmp" "$IMAGE_GZ"
+tries=0
+until
+	../../tools/fetch-resume.sh "$IMAGE_URL" "$IMAGE_GZ.tmp" "$@" || exit 1
+	# A rebuild between two attempts mixes two images. Kept as the archive, it would fail each later
+	# run, because -z then finds nothing newer.
+	[ ! -f "$IMAGE_GZ.tmp" ] || gunzip -t "$IMAGE_GZ.tmp"
+do
+	rm -f "$IMAGE_GZ.tmp"
+	tries=$((tries + 1))
+	[ $tries -lt 3 ] || { echo "The image is damaged after $tries downloads" >&2; exit 1; }
+	echo "The image changed during the download, downloading it again"
+done
+if [ -f "$IMAGE_GZ.tmp" ]; then
+	mv "$IMAGE_GZ.tmp" "$IMAGE_GZ"
+fi
 
 # A re-download replaces the archive, so decompress and inject again: the
 # markers below compare against the archive, not only against each other.
