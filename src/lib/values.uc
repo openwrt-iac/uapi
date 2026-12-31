@@ -778,16 +778,25 @@ function fw_bool(v, default_val) {
 
 const FW_BOOL_REFUSED = "A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it.";
 
-// The read gives null for a bool that fw4 refuses, which the schema takes, so this judges each such
+function string_or_null(v) {
+	return (type(v) == "string") ? v : null;
+}
+
+// The read gives null for a value that fw4 refuses, which the schema takes, so this judges each such
 // option as uci holds it. A PATCH keeps an option that the request does not name, and the sweep
 // judges what uci holds, where a PUT removes each option that it leaves out.
-function fw_refused_bools(errs, conn, id, delta, partial, opts) {
+function fw_refused_options(errs, conn, id, delta, partial, opts, refuses, hint) {
 	if (conn == null || id == null || partial === false) return;
 	let stored = conn.uci_get("firewall", id) ?? {};
 	for (let opt in opts)
-		if (stored[opt] != null && normalize_bool(stored[opt], null) == null && !exists(delta ?? {}, opt))
+		if (stored[opt] != null && refuses(stored[opt]) && !exists(delta ?? {}, opt))
 			push(errs, { field: opt, code: "invalid_format", live: true,
-			             message: "holds a value that fw4 refuses, so fw4 skips the section: send true, false or null" });
+			             message: "holds a value that fw4 refuses, so fw4 skips the section: send " + hint });
+}
+
+function fw_refused_bools(errs, conn, id, delta, partial, opts) {
+	fw_refused_options(errs, conn, id, delta, partial, opts,
+	                   (v) => normalize_bool(v, null) == null, "true, false or null");
 }
 
 // fw4's parse_target, in its order of choices. fw4 applies its default target, with a warning, to a
@@ -815,6 +824,142 @@ function fw_family(v) {
 	return v;
 }
 
+const UNIT_NSECS = { second: 1000000000, minute: 60000000000, hour: 3600000000000, day: 86400000000000 };
+const RATE_UNITS = keys(UNIT_NSECS);
+const U64_MAX = 18446744073709551615;
+
+// fw4's parse_limit: a rate, then a unit or a prefix of one, after a `!`. fw4 applies a rate without a
+// unit per second. Its `+m[1]` is a uint64 that stops at 18446744073709551615, where int() gives NaN
+// from 2^63 on.
+function fw_limit(v) {
+	let m = (type(v) == "string") ? match(trim(replace(v, /^[ \t]*!/, "")), /^([0-9]+)(\/([a-z]+))?$/) : null;
+	if (m == null) return null;
+	let unit = (m[3] == null) ? "second" : filter(RATE_UNITS, (u) => substr(u, 0, length(m[3])) == m[3])[0];
+	return (unit != null) ? { rate: +m[1], unit: unit } : null;
+}
+
+// nft_limit_init refuses a packet limit with -EOVERFLOW when rate + burst, or the nanoseconds of the
+// unit divided by the rate, times the burst, overflows a u64. fw4 writes no burst for a 0, and nft
+// then applies 5.
+function nft_overflows(limit, burst) {
+	let b = (burst == 0) ? 5 : burst;
+	let tmp = UNIT_NSECS[limit.unit] / limit.rate;
+	return limit.rate > U64_MAX - b || (tmp > 0 && b > U64_MAX / tmp);
+}
+
+// fw4's parse_int is `+val`, and its templates print the number into `burst <n> packets`, which nft
+// takes only as an integer: `0x10` and `1e3` are 16 and 1000, and `16.5` stops the load.
+function fw_burst(v) {
+	let n = (type(v) == "string") ? "" + (+v) : "";
+	return match(n, /^-?[0-9]+$/) ? int(n) : null;
+}
+
+// fw4 prints the rate into the ruleset, and nft refuses all of it for a rate of 0. That happens only
+// when fw4 renders the section, so a stored value that it does not render blocks no other write.
+function fw_limit_errors(errs, field, v, burst, rendered) {
+	if (type(v) != "string" || v == "") return;
+	let limit = fw_limit(v);
+	if (limit == null)
+		push(errs, { field, code: "invalid_format",
+		             message: "must be a rate with an optional unit of second, minute, hour or day, such as 10/minute: fw4 skips the section otherwise" });
+	else if (rendered && limit.rate == 0)
+		push(errs, { field, code: "out_of_range", message: "is a rate of 0, which nft refuses, so fw4 would apply no ruleset" });
+	else if (rendered && nft_overflows(limit, burst))
+		push(errs, { field, code: "out_of_range",
+		             message: "overflows 64 bits in the kernel with the burst, so nft refuses it and fw4 would apply no ruleset" });
+}
+
+const LIMIT_FORM = "a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section.";
+
+function match_limit_from_uci(section) {
+	return { limit: string_or_null(section.limit), limit_burst: fw_burst(section.limit_burst) };
+}
+
+function match_limit_to_uci(json) {
+	return {
+		limit: (type(json.limit) == "string" && json.limit != "") ? json.limit : [],
+		limit_burst: (json.limit_burst != null) ? "" + json.limit_burst : [],
+	};
+}
+
+function match_limit_errors(errs, json, conn, id, delta, partial) {
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	let limited = type(json.limit) == "string" && json.limit != "" && json.enabled !== false;
+	let burst = json.limit_burst ?? 0;
+	fw_refused_options(errs, conn, id, delta, partial, [ "limit" ], (v) => type(v) != "string", "a string or null");
+	fw_refused_options(errs, conn, id, delta, partial, [ "limit_burst" ],
+	                   (v) => +v != +v || (limited && fw_burst(v) == null), "an integer or null");
+	if (limited && burst < 0)
+		push(errs, { field: "limit_burst", code: "out_of_range",
+		             message: "is negative, which nft refuses, so fw4 would apply no ruleset" });
+	else
+		fw_limit_errors(errs, "limit", json.limit, burst, limited || stored?.limit !== json.limit);
+}
+
+function match_limit_schema(section) {
+	return {
+		limit: { type: ["string", "null"],
+		         description: sprintf("How many packets this %s matches at most, %s A leading '!' matches only the packets above the rate. The packets that it does not match go on to the next rules.", section, LIMIT_FORM) },
+		limit_burst: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 4294967295 },
+		               description: "How many packets above `limit` match in a burst. Unset or 0, nft applies 5. It has no effect without `limit`. A read gives the number as fw4 parses it, so `0x10` reads 16. A stored value that is no integer reads null, and it is an error where it stops fw4 or nft." },
+	};
+}
+
+// fw4's parse_icmptype: a name of its ICMP table, of its ICMPv6 table or of both, case-sensitive, or a
+// number with an optional code, which it matches in both families.
+const ICMP_NAMES = {
+	v4: [
+		"any", "network-unreachable", "host-unreachable", "protocol-unreachable", "fragmentation-needed",
+		"source-route-failed", "network-unknown", "host-unknown", "network-prohibited", "host-prohibited",
+		"TOS-network-unreachable", "TOS-host-unreachable", "host-precedence-violation", "precedence-cutoff",
+		"source-quench", "network-redirect", "host-redirect", "TOS-network-redirect", "TOS-host-redirect",
+		"ip-header-bad", "required-option-missing", "timestamp-request", "timestamp-reply",
+		"address-mask-request", "address-mask-reply",
+	],
+	v6: [
+		"no-route", "address-unreachable", "packet-too-big", "bad-header", "unknown-header-type",
+		"unknown-option", "multicast-listener-query", "multicast-listener-report", "multicast-listener-done",
+		"neighbour-solicitation", "neighbor-solicitation", "neighbour-advertisement",
+		"neighbor-advertisement", "router-renumbering", "node-info-query", "node-info-response",
+		"inverse-neighbour-discovery-solicitation-message", "inverse-neighbor-discovery-solicitation-message",
+		"inverse-neighbour-discovery-advertisement-message",
+		"inverse-neighbor-discovery-advertisement-message", "v2-multicast-listener-report",
+		"home-agent-address-discovery-request-message", "home-agent-address-discovery-reply-message",
+		"mobile-prefix-solicitation", "mobile-prefix-advertisement",
+		"certification-path-solicitation-message", "certification-path-advertisement-message",
+		"seamoby-protocol-message", "multicast-router-advertisement", "multicast-router-solicitation",
+		"multicast-router-termination", "fmipv6-message", "rpl-control-message",
+		"ilnpv6-locator-update-message", "duplicate-address-request", "duplicate-address-confirmation",
+		"mpl-control-message", "extended-echo-request", "extended-ping", "extended-echo-reply",
+		"extended-pong",
+	],
+	both: [
+		"echo-reply", "pong", "destination-unreachable", "port-unreachable", "communication-prohibited",
+		"redirect", "echo-request", "ping", "router-advertisement", "router-solicitation", "time-exceeded",
+		"ttl-exceeded", "ttl-zero-during-transit", "ttl-zero-during-reassembly", "parameter-problem",
+	],
+};
+
+// The families that fw4 matches the type in, or null for a type that it refuses.
+function fw_icmp_families(v) {
+	if (type(v) != "string") return null;
+	if (index(ICMP_NAMES.v4, v) >= 0) return { ipv4: true };
+	if (index(ICMP_NAMES.v6, v) >= 0) return { ipv6: true };
+	let m = whole_match(v, /^([0-9]+)(\/([0-9]+))?$/);
+	return (index(ICMP_NAMES.both, v) >= 0 || (m && +m[1] <= 255 && +(m[3] ?? 0) <= 255))
+		? { ipv4: true, ipv6: true } : null;
+}
+
+// Whether the write changes one of these fields of `match`. fw4 applies a section that breaks some
+// rules, and matches more traffic than the fields say, so a write that leaves the fields as they are
+// passes, also a PUT of the read.
+function match_changed(conn, id, from_uci, m, fields) {
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	if (type(stored) != "object") return true;
+	let old = from_uci(stored).match;
+	return length(filter(fields, (f) => sprintf("%J", old[f]) != sprintf("%J", m[f]))) > 0;
+}
+
 return {
 	normalize_bool, platform_bool,
 	shell_bool,
@@ -825,7 +970,9 @@ return {
 	require_present, section_index,
 	MAC_PATTERN, MAC_RE, WG_KEY_PATTERN,
 	MARK_RE, MARK_MATCH_RE, MARK_MAX, masked_value_exceeds, fw_enum, fw_target, fw_family,
-	fw_bool, FW_BOOL_REFUSED, fw_refused_bools,
+	fw_bool, FW_BOOL_REFUSED, fw_refused_bools, fw_refused_options, fw_icmp_families, match_changed,
+	string_or_null, fw_limit, nft_overflows, fw_burst, fw_limit_errors, LIMIT_FORM,
+	match_limit_from_uci, match_limit_to_uci, match_limit_errors, match_limit_schema,
 	PORT_RE, PORT_MATCH_RE, PORT_MAX, port_problem,
 	PROTO_RE, PROTO_MAX, proto_problem, port_proto_conflict, MUSL_PROTOCOLS,
 	NAME_MAX, DEVICE_MAX,

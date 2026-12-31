@@ -31,6 +31,7 @@ function fromUci(section) {
 		name: section.name ?? null,
 		target: values.fw_target(section.target, TARGETS, "DNAT") ?? "DNAT",
 		enabled: fw_bool(section.enabled, true),
+		...values.match_limit_from_uci(section),
 		match: {
 			src_zone: section.src ?? null,
 			dest_zone: section.dest ?? null,
@@ -52,7 +53,7 @@ function fromUci(section) {
 }
 
 function toUci(json) {
-	let out = {};
+	let out = values.match_limit_to_uci(json);
 	if (json.name != null) out.name = json.name;
 	if (json.target != null) out.target = json.target;
 	out.enabled = (json.enabled != null) ? (json.enabled ? "1" : "0") : [];
@@ -75,6 +76,7 @@ function toUci(json) {
 function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled", "reflection" ]);
+	values.match_limit_errors(errs, json, conn, id, delta, partial);
 
 	let m = json.match ?? {};
 	if (type(m) != "object") {
@@ -201,6 +203,7 @@ return {
 	schema_properties: {
 		target: { type: "string", enum: TARGETS, default: "DNAT",
 		          description: "DNAT forwards an incoming connection onward. SNAT rewrites the source of forwarded traffic and additionally needs match.dest_zone and match.src_dip; it is the legacy spelling, and LuCI migrates such sections to firewall/nat, so prefer that resource for new source NAT" },
+		...values.match_limit_schema("redirect"),
 		match: {
 			type: "object",
 			required: ["src_zone"],

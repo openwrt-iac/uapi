@@ -36,6 +36,31 @@ echo "--- firewall4 actually renders the rule (a 200 alone does not prove it) --
 assert_fw4_emits "!fw4: $id" "tcp dport 22"
 assert_fw4_loads
 
+echo "--- icmp_type narrows the rule in the ruleset, and a type without icmp is refused ---"
+ping=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/rules" -d '{
+	"name": "uapi_icmp_type", "target": "ACCEPT",
+	"match": { "src_zone": "lan", "proto": ["icmp"], "family": "ipv4", "icmp_type": ["echo-request", "3/4"] }
+}')
+echo "$ping" | tail -1 | grep -q '^200$' || fail "rule with icmp_type expected 200: $ping"
+ping_id=$(echo "$ping" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
+assert_fw4_emits "!fw4: uapi_icmp_type" "icmp type 8 "
+assert_fw4_emits "!fw4: uapi_icmp_type" "icmp type . icmp code { 3 . 4 }"
+assert_fw4_loads
+badtype=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$ping_id" -d '{"match": {"proto": ["tcp"]}}')
+echo "$badtype" | tail -1 | grep -q '^422$' || fail "icmp_type on tcp expected 422: $badtype"
+call -X DELETE "$URL/firewall/rules/$ping_id" | tail -1 | grep -q '^204$' || fail "icmp_type rule DELETE failed"
+
+echo "--- limit and limit_burst reach the ruleset ---"
+limited=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/rules" -d '{
+	"name": "uapi_limit", "target": "ACCEPT", "limit": "10/minute", "limit_burst": 7,
+	"match": { "src_zone": "lan", "proto": ["tcp"], "dest_port": ["8099"] }
+}')
+echo "$limited" | tail -1 | grep -q '^200$' || fail "rule with limit expected 200: $limited"
+limited_id=$(echo "$limited" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
+assert_fw4_emits "!fw4: uapi_limit" "limit rate 10/minute burst 7 packets"
+assert_fw4_loads
+call -X DELETE "$URL/firewall/rules/$limited_id" | tail -1 | grep -q '^204$' || fail "limit rule DELETE failed"
+
 echo "--- successful POST emits an AUDIT line in logread carrying that request_id ---"
 sleep 1
 $SSH "logread | tail -200" > /tmp/uapi_logread.txt || true

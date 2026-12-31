@@ -17,6 +17,16 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   address that a host registered with odhcpd (RFC 9686), as LuCI marks it, and
   false for a lease. Such an address has the `iaid` `0`, which a lease can also
   have. (#511) (#519)
+- **`firewall/rules` models `match.icmp_type`**, a list of type names of
+  firewall4 or of numbers, such as `echo-request` or `130/0`. OpenWrt sets it on
+  its own rules, such as Allow-Ping and Allow-MLD. Until now a read did not show
+  it, and a PUT removed it, so that the rule then matched every ICMP type. A PUT
+  that leaves the field out still removes it. (#539)
+- **`firewall/rules`, `firewall/redirects` and `firewall/nat` model `limit` and
+  `limit_burst`**, the rate up to which a section matches packets, such as
+  `1000/sec`. OpenWrt sets `limit` on its rules Allow-ICMPv6-Input and
+  Allow-ICMPv6-Forward, and until now a PUT of the read removed it. A PUT of the
+  read of each stock rule now keeps every option. (#539)
 
 ### Removed
 

@@ -58,16 +58,22 @@ const CASES = [
 	{
 		file: "firewall.rules.uc", id: "r1", pkg: "firewall",
 		modify: { key: "target", value: "REJECT" },
-		section: { enabled: '0', '.type': 'rule', target: 'ACCEPT', src: 'wan', proto: ['tcp'], dest_port: ['22'] },
+		section: { enabled: '0', '.type': 'rule', target: 'ACCEPT', src: 'wan', proto: ['tcp'], dest_port: ['22'],
+		           limit: '10/minute', limit_burst: '5' },
+	},
+	{
+		file: "firewall.rules.uc", id: "r2", pkg: "firewall",
+		section: { enabled: '0', '.type': 'rule', target: 'ACCEPT', src: 'wan', proto: ['icmp'], icmp_type: ['echo-request'] },
 	},
 	{
 		file: "firewall.redirects.uc", id: "d1", pkg: "firewall",
 		section: { enabled: '0', '.type': 'redirect', target: 'SNAT', src: 'wan', dest: 'lan',
-		           src_dip: '10.0.0.5', src_dport: '8080' },
+		           src_dip: '10.0.0.5', src_dport: '8080', limit: '10/minute', limit_burst: '5' },
 	},
 	{
 		file: "firewall.nat.uc", id: "n1", pkg: "firewall",
-		section: { enabled: '0', '.type': 'nat', target: 'SNAT', src: 'wan', snat_ip: '10.0.0.1' },
+		section: { enabled: '0', '.type': 'nat', target: 'SNAT', src: 'wan', snat_ip: '10.0.0.1',
+		           limit: '10/minute', limit_burst: '5' },
 	},
 	{
 		file: "firewall.forwardings.uc", id: "f1", pkg: "firewall",
