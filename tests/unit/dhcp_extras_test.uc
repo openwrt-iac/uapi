@@ -446,3 +446,115 @@ t.describe('dhcp.servers dhcpv4, ra_flags and ra_slaac', () => {
 		                    [ 'dhcpv4 not_in_enum', 'ra_flags[1] not_in_enum' ]);
 	});
 });
+
+t.describe('dhcp.servers settings of the router advertisements and DHCPv6 of odhcpd', () => {
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let h = handler.make(servers, { tx });
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let stored = (opts) => ubus.stub({ uci: {
+		dhcp: { lan: { '.type': 'dhcp', '.anonymous': false, interface: 'lan', ...opts } },
+		network: { lan: { '.type': 'interface' } },
+	} });
+	// Each option: what uci holds, and what the wire gives.
+	const FIELDS = {
+		ra_preference: [ 'high', 'high' ], ra_lifetime: [ '1800', 1800 ], ra_maxinterval: [ '300', 300 ],
+		ra_mininterval: [ '100', 100 ], ra_mtu: [ '1400', 1400 ], ra_hoplimit: [ '64', 64 ],
+		ra_reachabletime: [ '30000', 30000 ], ra_retranstime: [ '1000', 1000 ], ra_pref64: [ '64:ff9b::/96', '64:ff9b::/96' ],
+		max_preferred_lifetime: [ '3h', '3h' ], max_valid_lifetime: [ 'infinite', 'infinite' ],
+		dhcpv6_pd: [ '0', false ], dhcpv6_pd_min_len: [ '60', 60 ], master: [ '1', true ],
+		ndproxy_routing: [ '0', false ], ndproxy_slave: [ '1', true ], dns_service: [ '0', false ],
+		dnr: [ [ '100 dns.example.com 2001:db8::53,192.0.2.53 alpn=doq port=853', '1 dns.example.net' ],
+		       [ '100 dns.example.com 2001:db8::53,192.0.2.53 alpn=doq port=853', '1 dns.example.net' ] ],
+		ntp: [ [ '2001:db8::123', '192.0.2.123', 'ntp.example.com' ], [ '2001:db8::123', '192.0.2.123', 'ntp.example.com' ] ],
+		ipv6_only_preferred: [ '1800', 1800 ],
+	};
+	const ABSENT = { dhcpv6_pd: true, master: false, ndproxy_routing: true, ndproxy_slave: false, dns_service: true };
+	let side = (i) => { let o = {}; for (let k, v in FIELDS) o[k] = v[i]; return o; };
+	let of_fields = (o) => { let r = {}; for (let k in FIELDS) r[k] = o[k]; return r; };
+
+	t.it('reads what uci holds, and what odhcpd does without the options', () => {
+		t.assert_deep_equal(of_fields(h.get_one(stored(side(0)), ctx, 'lan').body), side(1));
+		let absent = {};
+		for (let k in FIELDS) absent[k] = ABSENT[k];
+		t.assert_deep_equal(of_fields(h.get_one(stored({}), ctx, 'lan').body), absent);
+	});
+
+	t.it('stores each field, and a PATCH of null or a PUT without the field removes the option', () => {
+		for (let k, v in FIELDS) {
+			let c = stored({});
+			t.assert_equal(h.patch(c, ctx, 'lan', { [k]: v[1] }).status, 200, k);
+			t.assert_deep_equal(c._state.uci.dhcp.lan[k], v[0], k);
+			t.assert_equal(h.patch(c, ctx, 'lan', { [k]: null }).status, 200, k);
+			t.assert_false(exists(c._state.uci.dhcp.lan, k), k);
+			c = stored({ [k]: v[0] });
+			t.assert_equal(h.replace(c, ctx, 'lan', { interface: 'lan' }).status, 200, k);
+			t.assert_false(exists(c._state.uci.dhcp.lan, k), k);
+		}
+	});
+
+	t.it('takes the bounds, and refuses a value past them', () => {
+		let status = (k, v) => {
+			let r = h.patch(stored({}), ctx, 'lan', { [k]: v });
+			return (r.status == 422) ? r.body.errors[0].field + ' ' + r.body.errors[0].code : r.status;
+		};
+		for (let r in [ [ 'ra_lifetime', 0, 65535 ], [ 'ra_mtu', 1280, 65535 ], [ 'ra_hoplimit', 0, 255 ],
+		                [ 'ra_reachabletime', 0, 3600000 ], [ 'ra_retranstime', 0, 60000 ], [ 'dhcpv6_pd_min_len', 0, 64 ],
+		                [ 'ra_mininterval', 0, 2147483647 ],
+		                [ 'ipv6_only_preferred', 0, 2147483647 ] ]) {
+			for (let v in [ r[1], r[2] ]) t.assert_equal(status(r[0], v), 200, sprintf("%s %d", r[0], v));
+			for (let v in [ r[1] - 1, r[2] + 1 ])
+				t.assert_equal(status(r[0], v), r[0] + ' out_of_range', sprintf("%s %d", r[0], v));
+		}
+		for (let v in [ 'low', 'medium', 'high' ]) t.assert_equal(status('ra_preference', v), 200, v);
+		t.assert_equal(status('ra_preference', 'highest'), 'ra_preference not_in_enum');
+		for (let k in [ 'max_preferred_lifetime', 'max_valid_lifetime' ]) {
+			for (let v in [ '300', '30s', '5m', '3h', '7d', '1w', 'infinite' ]) t.assert_equal(status(k, v), 200, v);
+			for (let v in [ '3H', '1y', '1.5h', 'forever', '-1', 'm', '1h30m' ])
+				t.assert_equal(status(k, v), k + ' invalid_format', v);
+		}
+		for (let v in [ '64:ff9b::/96', '2001:db8::/64', '2001:db8::/56', '2001:db8::/48', '2001:db8::/40', '2001:db8::/32' ])
+			t.assert_equal(status('ra_pref64', v), 200, v);
+		for (let v in [ '64:ff9b::/97', '64:ff9b::/0', '64:ff9b::', ':::/96', '10.0.0.0/32', 'x/96' ])
+			t.assert_equal(status('ra_pref64', v), 'ra_pref64 invalid_format', v);
+	});
+
+	t.it('needs a ra_mininterval with a ra_maxinterval below the 200 that odhcpd keeps for an unset one', () => {
+		let status = (uci, body) => { let r = h.patch(stored(uci), ctx, 'lan', body); return r.body?.errors?.[0]?.field ?? r.status; };
+		t.assert_equal(status({}, { ra_maxinterval: 199 }), 'ra_mininterval');
+		t.assert_equal(status({ ra_maxinterval: '60', ra_mininterval: '20' }, { ra_mininterval: null }), 'ra_mininterval');
+		t.assert_equal(status({ ra_maxinterval: '60' }, { ra_maxinterval: 50 }), 'ra_mininterval');
+		t.assert_equal(status({}, { ra_maxinterval: -1, ra_mininterval: 20 }), 'ra_maxinterval');
+		t.assert_equal(status({}, { ra_maxinterval: 2147483648 }), 'ra_maxinterval');
+		t.assert_equal(status({}, { ra_maxinterval: 200 }), 200);
+		t.assert_equal(status({}, { ra_maxinterval: 0, ra_mininterval: 20 }), 200);
+		t.assert_equal(status({ ra_mininterval: '20' }, { ra_maxinterval: 60 }), 200);
+		t.assert_equal(status({ ra_maxinterval: '60' }, { leasetime: '1h' }), 200);
+	});
+
+	t.it('refuses an ntp entry for which odhcpd drops the interface, in each spelling', () => {
+		let status = (v) => { let r = h.patch(stored({}), ctx, 'lan', { ntp: [ 'ntp.example.com', v ] }); return r.body?.errors?.[0]?.field ?? r.status; };
+		for (let v in [ '0.0.0.0', '::', '0::0', '0:0:0:0:0:0:0:0', '::0.0.0.0', '', 'a b' ]) t.assert_equal(status(v), 'ntp[1]', v);
+		for (let v in [ '::1', '10.0.0.0', '0.pool.ntp.org', 'ff05::101' ]) t.assert_equal(status(v), 200, v);
+	});
+
+	t.it('refuses a dnr entry without a priority or a name, or with a parameter without a name', () => {
+		let status = (v) => { let r = h.patch(stored({}), ctx, 'lan', { dnr: [ v ] }); return r.body?.errors?.[0]?.field ?? r.status; };
+		for (let v in [ '', '100', 'dns.example.com 2001:db8::53', '0 dns.example.com', '65536 dns.example.com', '99999 dns.example.com', '100 dns.example.com 2001:db8::53 =',
+		                '100 dns.example.com 2001:db8::53 port=853 =853' ])
+			t.assert_equal(status(v), 'dnr[0]', v);
+		for (let v in [ '1 dns.example.com', '065535 dns.example.com', '9999 dns.example.com', '100 dns.example.com 192.0.2.53', '100  dns.example.com. 2001:db8::53 _lifetime=0 no-default-alpn' ])
+			t.assert_equal(status(v), 200, v);
+	});
+
+	t.it('reads an option as its words where odhcpd takes a list', () => {
+		let b = h.get_one(stored({ ntp: '192.0.2.1  ntp.example.com', dnr: '100 dns.example.com' }), ctx, 'lan').body;
+		t.assert_deep_equal([ b.ntp, b.dnr ], [ [ '192.0.2.1', 'ntp.example.com' ], [ '100', 'dns.example.com' ] ]);
+	});
+
+	t.it('refuses a stored ra_pref64 that odhcpd ignores only where a request changes it', () => {
+		let c = stored({ ra_pref64: ':::/96' });
+		t.assert_equal(h.patch(c, ctx, 'lan', { ra_pref64: ':::/96', leasetime: '1h' }).status, 200);
+		t.assert_equal(h.patch(c, ctx, 'lan', { ra_pref64: '::::/96' }).status, 422);
+		t.assert_equal(h.create(c, ctx, { interface: 'lan', ra_pref64: ':::/96' }).status, 422);
+	});
+});
