@@ -271,6 +271,7 @@ t.describe('packages gives the output of apk only to the client that sent the wr
 	t.it('answers the output of a failed apk add in command_output', () => {
 		let fsx = { ...fs,
 			open: (path, m) => fs.open((path == '/var/lock/uapi.lock') ? '/tmp/uapi-test-packages.lock' : path, m),
+			mkdir: () => null, writefile: () => null,
 			popen: () => t.pipe('ethtool: postinst printed SECRET\nERROR: ethtool: script exited with error 1\n', 1),
 		};
 		let tx = t.load_with_fs(fsx, [ 'transaction' ]);
@@ -344,6 +345,7 @@ t.describe('packages.install bounds apk', () => {
 		let commands = [], runs = [];
 		let fsx = { ...fs,
 			open: (path, m) => fs.open((path == '/var/lock/uapi.lock') ? '/tmp/uapi-test-packages.lock' : path, m),
+			mkdir: () => null, writefile: () => null,
 			popen: (cmd) => { push(commands, cmd); return { read: () => '', close: () => 1 }; },
 		};
 		let tx = t.load_with_fs(fsx, [ 'transaction' ]);
@@ -355,6 +357,39 @@ t.describe('packages.install bounds apk', () => {
 		t.assert_equal(r.status, 500);
 		t.assert_deep_equal(commands, [ "apk --timeout 7 add -- ethtool 2>&1" ]);
 		t.assert_deep_equal(runs, [ [ [ "apk", "--timeout", "7", "update" ], 7000 ] ]);
+	});
+});
+
+// procd kills the cgroup of uhttpd when a package script stops uhttpd.
+t.describe('packages runs apk outside the cgroup of uhttpd', () => {
+	function calls_of(write) {
+		let calls = [];
+		let fsx = { ...fs,
+			open: (path, m) => fs.open((path == '/var/lock/uapi.lock') ? '/tmp/uapi-test-packages.lock' : path, m),
+			mkdir: (path) => push(calls, 'mkdir ' + path),
+			writefile: (path, data) => push(calls, data + ' > ' + path),
+			popen: (cmd) => {
+				if (match(cmd, / (add|del) /)) push(calls, cmd);
+				return t.pipe(match(cmd, /info -e/) ? 'ethtool' : '[]', 0);
+			},
+		};
+		let tx = t.load_with_fs(fsx, [ 'transaction' ]);
+		write(t.load_with({ fs: fsx, transaction: tx }, [ 'non_uci', 'packages' ]));
+		return calls;
+	}
+	const LEAVE = [ 'mkdir /sys/fs/cgroup/services/uhttpd-apk', '0 > /sys/fs/cgroup/services/uhttpd-apk/cgroup.procs' ];
+
+	t.it('moves the request before apk add and before apk del', () => {
+		t.assert_deep_equal(calls_of((p) => p.install(ctx(7), { name: 'ethtool' })), [ ...LEAVE, 'apk --timeout 7 add -- ethtool 2>&1' ]);
+		t.assert_deep_equal(calls_of((p) => p.remove_installed(ctx(7), 'ethtool')), [ ...LEAVE, 'apk --timeout 7 del -- ethtool 2>&1' ]);
+	});
+
+	// The scripts of the package restart uhttpd at once when they do not find this path.
+	t.it('names a cgroup that the postinst and the prerm of uapi take for the one of uhttpd', () => {
+		let guards = match(fs.readfile('build/openwrt/uapi/Makefile'), /grep -q '[^']+' \/proc\/self\/cgroup/g);
+		t.assert_equal(length(guards), 2);
+		for (let g in guards)
+			t.assert_true(index('0::/services/uhttpd-apk', split(g[0], "'")[1]) >= 0);
 	});
 });
 

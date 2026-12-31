@@ -260,6 +260,10 @@ and 2 s more, which leaves the time for the answer to the browser. The `prerm`
 does the same with its reload. openwrt/openwrt#26470 moves apk and its callers
 out of the cgroup before uhttpd stops, but the caller still gets no answer.
 
+uapi runs `apk add` and `apk del` in the cgroup `/services/uhttpd-apk`, which
+procd does not kill, so apk also ends when the script of another package stops
+uhttpd. The `postinst` and the `prerm` match that name too, so they still wait.
+
 The postinst leaves a disabled uhttpd stopped. On OpenWrt, `start` also starts
 a disabled service, and an operator can disable uhttpd on purpose, for
 example because another web server uses its ports. That operator starts uhttpd
@@ -282,9 +286,9 @@ first token and the project feed.
    `/api/v4` between them can answer 500.
 
 On a router that has uhttpd only as a dependency of uapi, apk removes uhttpd
-too, and the package of uhttpd stops it. LuCI or uapi must not remove uapi
-there, because the stop kills apk in the middle: run `apk del uapi` over SSH, or
-`apk add uhttpd` first.
+too, and the package of uhttpd stops it. Run `apk del uapi` over SSH there, or
+`apk add uhttpd` first: the stop kills an apk that LuCI runs, and a client of
+uapi gets no answer.
 
 Steps 1 and 2 run BEFORE the handler file is deleted. Order matters: if the
 prefix entry survived past handler removal, uhttpd would dispatch `/api/v4/*` to

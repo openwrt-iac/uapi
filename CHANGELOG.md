@@ -14,6 +14,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`POST /packages/installed` and `DELETE /packages/installed/<name>` no longer
+  leave apk half done** on OpenWrt main when a script of the package stops
+  uhttpd. procd then killed apk before it wrote its database. The client still
+  gets no answer when the script stops uhttpd at once. (#530)
 - **LuCI and `POST /packages/installed` have 2 s to answer before uhttpd
   restarts**, after an install, an upgrade or a removal of uapi. The restart
   came between 0 and 2 s after the end of apk, so it could cut off the answer
