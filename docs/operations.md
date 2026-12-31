@@ -565,7 +565,8 @@ section later.
 
 For `wireless/interfaces`, the sweep also lists a stored `bss_transition`,
 `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`,
-`time_advertisement` or `time_zone` that stops the radio, hostapd or
+`time_advertisement`, `time_zone`, `ieee80211r` or 802.1X option, other than a
+host name of a server, that stops the SSID, the radio, hostapd or
 wpa_supplicant. Such an option blocks no write that leaves it as it is, unless
 the write enables the SSID or its radio, or puts the SSID on another enabled
 radio. An `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` out of range

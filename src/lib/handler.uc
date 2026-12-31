@@ -730,6 +730,7 @@ function carry_write_only(resource, body, existing) {
 	if (type(sp) != "object" || type(body) != "object" || type(existing) != "object")
 		return body;
 
+	if (resource.stored_options != null) existing = resource.stored_options(existing);
 	let out = { ...body };
 	for (let k in sp)
 		if (type(sp[k]) == "object" && sp[k].writeOnly
@@ -738,20 +739,46 @@ function carry_write_only(resource, body, existing) {
 	return out;
 }
 
+// A PATCH that writes an option of `other_names` removes the other name that uci holds for it, which
+// could win over the new value. One that leaves the option alone leaves both names as they are. A PUT
+// removes the other name with every option that toUci does not emit.
+function settle_other_names(resource, existing, named, old_opts, new_opts) {
+	for (let other, opt in resource.other_names ?? {}) {
+		if (!exists(existing, other)) continue;
+		if (exists(named ?? {}, opt) || sprintf("%J", old_opts[opt]) != sprintf("%J", new_opts[opt])) {
+			new_opts[other] = [];
+			// The old value came from the other name, so it says nothing of what uci holds for this one.
+			if (exists(new_opts, opt)) delete old_opts[opt];
+		}
+		else {
+			delete old_opts[opt];
+			delete new_opts[opt];
+		}
+	}
+}
+
 // A write that changes a key of `clear_on_switch`, against the read of the section that uci holds,
 // sets each field that the key lists to null unless the request names it with a value. Without
 // this, carry_write_only puts a secret back, and a PATCH keeps a field that the read of the old
 // value hides. toUci then writes a clear for each null. The section is read only for a resource
-// that declares the key, so another one still reports a validation error before that read.
+// that declares the key, so another one still reports a validation error before that read. A key that
+// the write unsets, as a PUT that leaves it out does, is compared as its default, so that an unset
+// key stays unchanged. A function of the section after the write and of that read can give the map.
 function clear_on_switch(resource, body, named, read_old) {
-	if (type(resource.clear_on_switch) != "object" || type(body) != "object" || read_old == null)
+	if (resource.clear_on_switch == null || type(body) != "object" || read_old == null)
 		return body;
 	let old_view = read_old();
 	let out = { ...body };
-	for (let key, fields in resource.clear_on_switch)
-		if (out[key] != old_view[key])
-			for (let f in fields)
-				if (named[f] == null) out[f] = null;
+	let map = resource.clear_on_switch;
+	if (type(map) == "function") map = map(body, old_view);
+	for (let key, fields in map) {
+		let v = out[key], unset = v == null || v == "" || (type(v) == "array" && length(v) == 0);
+		if (jsonpatch.deep_equal(v, old_view[key])
+		    || (unset && jsonpatch.deep_equal(resource.schema_properties[key]?.default, old_view[key])))
+			continue;
+		for (let f in fields)
+			if (named[f] == null) out[f] = null;
+	}
 	return out;
 }
 
@@ -1079,6 +1106,7 @@ function make(resource, opts) {
 
 				let new_opts = resource.toUci(r.merged);
 				let old_opts = resource.toUci(carry_write_only(resource, existing_view, existing));
+				settle_other_names(resource, existing, r.delta, old_opts, new_opts);
 				let wrote = diff_apply_patch(c, p, id, existing, old_opts, new_opts,
 				                             default_footprint(resource, existing, old_opts, new_opts),
 				                             named_rewrites(resource, r.delta, r.merged, existing));

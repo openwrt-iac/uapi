@@ -665,7 +665,7 @@ t.describe('wireless.interfaces values that reach the daemons', () => {
 	// v4 (#308): the stored other form blocks every write meanwhile, and the sweep still
 	// reports it as not live without 802.11r.
 	t.it('a stored mobility_domain in another form blocks every write of an EAP access point', () => {
-		let c = stored({ disabled: '1', encryption: 'wpa2', mobility_domain: 'xyz' });
+		let c = stored({ disabled: '1', encryption: 'wpa2', auth_server: '192.0.2.9', mobility_domain: 'xyz' });
 		let r = h().patch(c, CTX, 'w1', { disabled: false });
 		t.assert_equal(r.status, 422, r.body);
 		t.assert_deep_equal(map(r.body.errors, (e) => [ e.field, e.code ]), [ [ 'mobility_domain', 'invalid_format' ] ]);
@@ -1574,7 +1574,7 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 	});
 
 	t.it('the sweep lists a stored value that stops the radio or hostapd, and a write can leave it', () => {
-		for (let p in [ [ 'time_zone', 'UTC', 'invalid_format' ], [ 'time_advertisement', '1', 'not_in_enum' ], [ 'ieee80211w', '3', 'not_in_enum' ] ]) {
+		for (let p in [ [ 'time_zone', 'UTC', 'invalid_format' ], [ 'time_advertisement', '1', 'not_in_enum' ], [ 'ieee80211w', '3', 'not_in_enum' ], [ 'dynamic_vlan', '3', 'not_in_enum' ] ]) {
 			let c = box(FULL, { [p[0]]: p[1] });
 			c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g' };
 			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code, e.live ]), [ [ p[0], p[2], true ] ], p[0]);
@@ -1586,5 +1586,442 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 			c._state.uci.wireless.radio0.disabled = '1';
 			t.assert_equal(handler.make(widev, { tx }).patch(c, ctx, 'radio0', { disabled: false }).status, 422, p[0]);
 		}
+	});
+});
+
+t.describe('wireless.interfaces 802.1X', () => {
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let ifaces = handler.make(wiface, { tx });
+	const AP = { '.type': 'wifi-iface', '.anonymous': false, device: 'radio0', mode: 'ap', ssid: 'office', encryption: 'wpa2' };
+	const STA = { ...AP, mode: 'sta' };
+	const AP_VALUES = {
+		auth_server: [ '192.0.2.1', '2001:db8::1' ], auth_port: 1645, acct_server: [ '192.0.2.2' ], acct_port: 1646,
+		dynamic_vlan: 2, dae_client: '192.0.2.3', dae_port: 3800,
+	};
+	const AP_SECRETS = { auth_secret: 'radsecret', acct_secret: 'acctsecret', dae_secret: 'daesecret' };
+	const STA_VALUES = {
+		eap_type: 'ttls', auth: 'PAP', identity: 'router', anonymous_identity: 'anon', ca_cert: '/etc/ssl/ca.crt',
+		ca_cert_usesystem: true, client_cert: '/etc/ssl/client.crt', private_key: '/etc/ssl/client.pem',
+		subject_match: '/CN=radius', altsubject_match: [ 'DNS:a.example.com', 'DNS:b.example.com' ],
+		domain_match: [ 'a.example.com' ], domain_suffix_match: [ 'example.com' ],
+	};
+	const STA_SECRETS = { password: 'eapsecret', private_key_passwd: 'keysecret' };
+	const VALUES = { ...AP_VALUES, ...STA_VALUES };
+	const SECRETS = { ...AP_SECRETS, ...STA_SECRETS };
+	const STORED = {
+		...VALUES, ...SECRETS, auth_port: '1645', acct_server: '192.0.2.2', acct_port: '1646', dynamic_vlan: '2',
+		dae_port: '3800', ca_cert_usesystem: '1',
+	};
+	const STATION = { ...STA, ...STORED };
+	const STA_WRITTEN = [ 'identity', 'anonymous_identity', 'password', 'ca_cert', 'client_cert', 'private_key', 'private_key_passwd',
+	                      'subject_match', 'altsubject_match', 'domain_match', 'domain_suffix_match' ];
+	function box(section, features) {
+		return ubus.stub({ features, uci: { wireless: { w1: { ...section } } } });
+	}
+	function only(o, like) {
+		let out = {};
+		for (let k in like) if (exists(o, k)) out[k] = o[k];
+		return out;
+	}
+	function chars(n) {
+		let s = "";
+		for (let i = 0; i < n; i++) s += "a";
+		return s;
+	}
+	let uci = (c) => c._state.uci.wireless.w1;
+	let fields = (r) => map(r.body?.errors ?? [], (e) => [ e.field, e.code ]);
+
+	t.it('a create stores each option, and a read gives all but the secrets', () => {
+		let c = box(AP);
+		let r = ifaces.create(c, ctx, { id: 'w2', device: 'radio0', mode: 'ap', ssid: 'x', encryption: 'wpa2', ...VALUES, ...SECRETS });
+		t.assert_equal(r.status, 200, sprintf("%J", r.body));
+		t.assert_deep_equal(only(c._state.uci.wireless.w2, STORED), STORED);
+		t.assert_deep_equal(only(r.body, VALUES), VALUES);
+		for (let s, v in SECRETS) {
+			t.assert_false(exists(r.body, s), s);
+			t.assert_equal(r.body['has_' + s], true, s);
+			t.assert_true(index(sprintf("%J", r.body), v) < 0, s);
+		}
+	});
+
+	t.it('an unset option reads as what the platform does, and a write stores none of them', () => {
+		let c = box({ ...AP, auth_secret: '' });
+		let read = ifaces.get_one(c, ctx, 'w1').body;
+		for (let k in VALUES)
+			t.assert_deep_equal(read[k], { auth_port: 1812, acct_port: 1813, dae_port: 3799, dynamic_vlan: 0, ca_cert_usesystem: false }[k], k);
+		for (let s in SECRETS) t.assert_equal(read['has_' + s], false, s);
+		c = box(AP);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200);
+		t.assert_deep_equal(only(uci(c), STORED), {});
+	});
+
+	t.it('reads the servers and the match lists as words, and another text option as its entries joined', () => {
+		let read = ifaces.get_one(box({ ...AP, auth_server: '192.0.2.1  192.0.2.2', acct_server: ' 192.0.2.3',
+		                                domain_match: "a.example.com\tb.example.com", identity: [ 'a', 'b' ] }), ctx, 'w1').body;
+		t.assert_deep_equal(read.auth_server, [ '192.0.2.1', '192.0.2.2' ]);
+		t.assert_deep_equal(read.acct_server, [ '192.0.2.3' ]);
+		t.assert_deep_equal(read.domain_match, [ 'a.example.com', 'b.example.com' ]);
+		t.assert_equal(read.identity, 'a b');
+	});
+
+	t.it('a PUT that leaves the secrets out keeps them, and one that leaves the rest out removes it', () => {
+		let c = box({ ...AP, ...STORED });
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200);
+		t.assert_deep_equal(only(uci(c), STORED), STORED);
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', { device: 'radio0', mode: 'ap', ssid: 'x', encryption: 'none' }).status, 200);
+		t.assert_deep_equal(only(uci(c), STORED), { private_key_passwd: 'keysecret' });
+	});
+
+	t.it('a PATCH with null removes each option but a secret, which an empty string removes', () => {
+		let c = box({ ...AP, ...STORED, encryption: 'none' });
+		let nulls = {};
+		for (let k in { ...STA_VALUES, ...SECRETS }) nulls[k] = null;
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', nulls).status, 200);
+		t.assert_deep_equal(only(uci(c), STA_VALUES), {});
+		t.assert_deep_equal(only(uci(c), SECRETS), { ...AP_SECRETS, private_key_passwd: 'keysecret' });
+		for (let k in AP_VALUES) nulls[k] = null;
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', nulls).status, 200);
+		t.assert_deep_equal(only(uci(c), AP_VALUES), {});
+		t.assert_deep_equal(only(uci(c), SECRETS), { private_key_passwd: 'keysecret' });
+		uci(c).password = 'eapsecret';
+		let read = ifaces.patch(c, ctx, 'w1', { password: '', private_key_passwd: '' }).body;
+		t.assert_equal(read.has_password, false);
+		t.assert_equal(read.has_private_key_passwd, false);
+	});
+
+	t.it('a secret does not follow the SSID to another server', () => {
+		for (let p in [ [ 'auth_server', 'auth_secret', [ '192.0.2.99' ] ], [ 'auth_server', 'auth_secret', [ '192.0.2.1' ] ],
+		                [ 'acct_server', 'acct_secret', [ '192.0.2.99' ] ], [ 'dae_client', 'dae_secret', '192.0.2.99' ] ]) {
+			let c = box({ ...AP, ...STORED });
+			let r = ifaces.patch(c, ctx, 'w1', { [p[0]]: p[2] });
+			t.assert_equal(r.status, 200, sprintf("%J", r.body));
+			for (let s in SECRETS) t.assert_equal(uci(c)[s], s == p[1] ? null : SECRETS[s], p[0] + ' ' + s);
+			c = box({ ...AP, ...STORED });
+			ifaces.patch(c, ctx, 'w1', { [p[0]]: p[2], [p[1]]: 'another' });
+			t.assert_equal(uci(c)[p[1]], 'another', p[1]);
+			c = box({ ...AP, ...STORED });
+			ifaces.patch(c, ctx, 'w1', { [p[0]]: VALUES[p[0]], ssid: 'other' });
+			t.assert_equal(uci(c)[p[1]], SECRETS[p[1]], p[0] + ' sent back');
+			c = box({ ...AP, ...STORED });
+			ifaces.replace(c, ctx, 'w1', { ...ifaces.get_one(c, ctx, 'w1').body, [p[0]]: p[2] });
+			t.assert_equal(uci(c)[p[1]], null, 'PUT ' + p[0]);
+		}
+	});
+
+	t.it('refuses a write that leaves an enabled EAP access point without a RADIUS server', () => {
+		let refused = [ [ 'auth_server', 'required' ] ];
+		let with_server = { ...AP, auth_server: '192.0.2.1', auth_secret: 's' };
+		let patch = (section, body) => fields(ifaces.patch(box(section), ctx, 'w1', body));
+		let put = (section, body) => fields(ifaces.replace(box(section), ctx, 'w1', { device: 'radio0', ssid: 'x', ...body }));
+		let make = (body) => fields(ifaces.create(box(AP), ctx, { id: 'w2', device: 'radio0', ssid: 'x', key: 'correcthorse', ...body }));
+
+		t.assert_deep_equal(patch(with_server, { auth_server: null }), refused);
+		t.assert_deep_equal(patch(with_server, { auth_server: [] }), refused);
+		t.assert_deep_equal(patch({ ...STA, eap_type: 'tls' }, { mode: 'ap' }), refused);
+		t.assert_deep_equal(patch({ ...AP, encryption: 'none' }, { encryption: 'wpa2', auth_secret: 's' }), refused);
+		t.assert_deep_equal(patch({ ...AP, disabled: '1' }, { disabled: false }), refused);
+		t.assert_deep_equal(put(with_server, { mode: 'ap', encryption: 'wpa2' }), refused);
+		for (let e in [ 'wpa', 'wpa2+ccmp', 'wpa-mixed', 'wpa3', 'wpa3-mixed', 'wpa3-192' ])
+			t.assert_deep_equal(make({ mode: 'ap', encryption: e }), refused, e);
+
+		t.assert_deep_equal(make({ mode: 'ap', encryption: 'wpa2', disabled: true }), [], 'disabled');
+		t.assert_deep_equal(make({ mode: 'sta', encryption: 'wpa2' }), [], 'a station');
+		t.assert_deep_equal(make({ encryption: 'wpa2' }), [], 'no mode');
+		t.assert_deep_equal(make({ mode: 'ap', encryption: 'psk2' }), [], 'psk2');
+		t.assert_deep_equal(patch(with_server, { ssid: 'other' }), []);
+		t.assert_deep_equal(patch(AP, { ssid: 'other' }), [], 'a section that had none');
+		t.assert_deep_equal(put(AP, { mode: 'ap', encryption: 'wpa2' }), [], 'a PUT of a section that had none');
+		for (let p in [ [ '0', true ], [ '1', false ] ]) {
+			let c = box(AP);
+			c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled: p[0] };
+			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code, e.live ]), [ [ 'auth_server', 'required', p[1] ] ]);
+			if (!p[1]) t.assert_equal(handler.make(widev, { tx }).patch(c, ctx, 'radio0', { disabled: false }).status, 422);
+		}
+	});
+
+	t.it('an EAP server inside hostapd takes the place of a RADIUS server until a PUT removes it', () => {
+		let refused = [ [ 'auth_server', 'required' ] ];
+		let local = { ...AP, eap_server: '1' };
+		let c = box({ ...local, auth_server: '192.0.2.1' });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { auth_server: null }).status, 200);
+		t.assert_deep_equal(ifaces.sweep(c), []);
+		t.assert_deep_equal(fields(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body)), refused);
+		t.assert_deep_equal(fields(ifaces.patch(box({ ...local, eap_server: '0', auth_server: '192.0.2.1' }), ctx, 'w1', { auth_server: null })), refused);
+	});
+
+	t.it('hostapd reads no auth_server beside its own EAP server, and still reads acct_server', () => {
+		let local = { ...AP, eap_server: '1', auth_server: 'radius.lan' };
+		let c = box(local);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { hidden: true }).status, 200);
+		t.assert_deep_equal(ifaces.sweep(c), []);
+		t.assert_deep_equal(fields(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body)), [ [ 'auth_server[0]', 'invalid_format' ] ]);
+		t.assert_deep_equal(fields(ifaces.patch(box({ ...local, acct_server: 'radius.lan' }), ctx, 'w1', { hidden: true })), [ [ 'acct_server[0]', 'invalid_format' ] ]);
+	});
+
+	t.it('fast transition on an EAP access point needs what wifi-scripts derives the key holders from', () => {
+		let ft = { ...AP, auth_server: '192.0.2.1', ieee80211r: '1' }, refused = [ [ 'ieee80211r', 'conflict' ] ];
+		t.assert_deep_equal(fields(ifaces.patch(box({ ...ft, auth_secret: 's' }), ctx, 'w1', { auth_server: [ '192.0.2.2' ] })), refused);
+		t.assert_deep_equal(fields(ifaces.patch(box({ ...ft, ieee80211r: '0' }), ctx, 'w1', { ieee80211r: true })), refused);
+		t.assert_deep_equal(map(ifaces.sweep(box(ft))[0].errors, (e) => [ e.field, e.code ]), refused);
+		t.assert_equal(ifaces.patch(box(ft), ctx, 'w1', { hidden: true }).status, 200);
+		let holders = { r0kh: [ '02:aa:bb:cc:dd:ee,ap,000102030405060708090a0b0c0d0e0f' ], r1kh: [ '02:aa:bb:cc:dd:ee,02:aa:bb:cc:dd:ee,000102030405060708090a0b0c0d0e0f' ] };
+		for (let more in [ { auth_secret: 's' }, { key: 'correcthorse' }, { ft_psk_generate_local: '1' }, { encryption: 'wpa' }, { mode: 'sta' }, holders ]) {
+			let r = ifaces.patch(box({ ...ft, ieee80211r: '0', ...more }), ctx, 'w1', { ieee80211r: true });
+			t.assert_equal(r.status, 200, sprintf("%J %J", more, r.body));
+		}
+	});
+
+	t.it('a comment sign counts only in a text that wpa_supplicant reads in quotes', () => {
+		t.assert_deep_equal(fields(ifaces.patch(box(STA), ctx, 'w1', { password: 'pa"1#x' })), [ [ 'password', 'invalid_format' ] ]);
+		t.assert_equal(ifaces.patch(box(STA), ctx, 'w1', { password: "p\xc3\xa4\"1#x" }).status, 200);
+		t.assert_equal(handler.make(widev, { tx }).patch(ubus.stub({ uci: { wireless: {
+			radio0: { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled: '1' },
+			w1: { ...AP, mode: 'monitor', encryption: 'none', identity: '"#' },
+		} } }), ctx, 'radio0', { disabled: false }).status, 200);
+	});
+
+	t.it('a stored host name is swept, and neither the SSID nor its radio comes on with it', () => {
+		let radios = handler.make(widev, { tx });
+		let radio = (c, disabled) => { c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled }; return c; };
+		let swept = (c) => map(ifaces.sweep(c), (s) => map(s.errors, (e) => [ e.field, e.code, e.live ]));
+		let server = { auth_server: '192.0.2.1', dae_secret: 's' };
+		for (let p in [ [ 'auth_server', 'auth_server[0]' ], [ 'acct_server', 'acct_server[0]' ], [ 'dae_client', 'dae_client' ] ]) {
+			let f = p[0], at = p[1], bad = { ...AP, ...server, [f]: 'radius.lan' };
+			let refused = [ [ at, 'invalid_format' ] ];
+			t.assert_deep_equal(swept(radio(box(bad), '0')), [ [ [ at, 'invalid_format', true ] ] ], f);
+			t.assert_deep_equal(swept(radio(box(bad), '1')), [ [ [ at, 'invalid_format', false ] ] ], f);
+			t.assert_deep_equal(swept(radio(box({ ...bad, mode: 'sta' }), '0')), [], f + ' of a station');
+			t.assert_deep_equal(fields(ifaces.patch(box({ ...bad, disabled: '1' }), ctx, 'w1', { disabled: false })), refused, f);
+			t.assert_deep_equal(fields(ifaces.patch(box({ ...bad, mode: 'sta' }), ctx, 'w1', { mode: 'ap' })), refused, f);
+			t.assert_equal(ifaces.patch(box(bad), ctx, 'w1', { [f]: VALUES[f] }).status, 200, f);
+			let r = radios.patch(radio(box(bad), '1'), ctx, 'radio0', { disabled: false });
+			t.assert_deep_equal(fields(r), [ [ 'disabled', 'conflict' ] ], f);
+			t.assert_true(index(r.body.errors[0].message, at) > 0, r.body.errors[0].message);
+		}
+		let idle = { ...AP, ...server, dae_client: 'radius.lan' };
+		t.assert_deep_equal(swept(radio(box({ ...idle, dae_secret: null }), '0')), [], 'dae_client without its secret');
+		t.assert_deep_equal(swept(radio(box({ ...idle, encryption: 'none' }), '0')), [], 'dae_client without EAP');
+	});
+
+	const OTHERS = {
+		priv_key: [ 'private_key', '/a.pem' ], priv_key_pwd: [ 'private_key_passwd', 'a' ], auth_server_addr: [ 'auth_server', '192.0.2.11' ],
+		auth_server_port: [ 'auth_port', '11' ], auth_server_shared_secret: [ 'auth_secret', 'b' ], acct_server_addr: [ 'acct_server', '192.0.2.12' ],
+		acct_server_port: [ 'acct_port', '12' ], acct_server_shared_secret: [ 'acct_secret', 'c' ], radius_das_client: [ 'dae_client', '192.0.2.13' ],
+		radius_das_port: [ 'dae_port', '13' ], radius_das_secret: [ 'dae_secret', 'd' ],
+		assoc_sa_query_max_timeout: [ 'ieee80211w_max_timeout', '14' ], assoc_sa_query_retry_timeout: [ 'ieee80211w_retry_timeout', '15' ],
+	};
+
+	t.it('reads an option that uci holds under its other name, and a write of the option removes that name', () => {
+		let base = { ...AP, encryption: 'none' };
+		for (let other, p in OTHERS) {
+			let f = p[0], held = p[1], secret = exists(SECRETS, f);
+			let shown = (v) => (type(VALUES[f]) == "array") ? [ v ] : match(v, /^[0-9]+$/) ? +v : v;
+			let read = (c) => ifaces.get_one(c, ctx, 'w1').body;
+			let c = box({ ...base, [other]: held });
+			if (secret) t.assert_true(read(c)['has_' + f], other);
+			else t.assert_deep_equal(read(c)[f], shown(held), other);
+
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { hidden: true }).status, 200, other);
+			t.assert_deep_equal([ uci(c)[other], uci(c)[f] ], [ held, null ], other + ' left alone');
+
+			let next = shown(match(held, /^[0-9]+$/) ? '99' : '192.0.2.99');
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { [f]: next }).status, 200, other);
+			t.assert_deep_equal([ uci(c)[other], uci(c)[f] ], [ null, match(held, /^[0-9]+$/) ? '99' : '192.0.2.99' ], other + ' written');
+
+			c = box({ ...base, [other]: held });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { [f]: secret ? '' : null }).status, 200, other);
+			t.assert_equal(uci(c)[other], null, other + ' cleared');
+
+			c = box({ ...base, [other]: held });
+			t.assert_equal(ifaces.replace(c, ctx, 'w1', read(c)).status, 200, other);
+			t.assert_deep_equal([ uci(c)[other], uci(c)[f] ], [ null, held ], other + ' after a PUT of the read');
+		}
+	});
+
+	t.it('a stored secret that wpa_supplicant misreads blocks no other write under its other name either', () => {
+		let c = box({ ...STA, priv_key_pwd: 'a"#b' });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { hidden: true }).status, 200);
+		let errs = ifaces.sweep(c)[0].errors;
+		t.assert_deep_equal(map(errs, (e) => [ e.field, e.code ]), [ [ 'private_key_passwd', 'invalid_format' ] ]);
+		t.assert_true(index(errs[0].message, 'a"#b') < 0);
+	});
+
+	t.it('with both names stored, reads the one that validate.uc takes', () => {
+		let c = box({ ...STA, private_key: '/luci.pem', priv_key: '/alias.pem', auth_port: '1', auth_server_port: '2' });
+		let read = ifaces.get_one(c, ctx, 'w1').body;
+		t.assert_deep_equal([ read.private_key, read.auth_port ], [ '/alias.pem', 1 ]);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { hidden: true }).status, 200);
+		t.assert_deep_equal([ uci(c).private_key, uci(c).priv_key ], [ '/luci.pem', '/alias.pem' ]);
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { private_key: '/alias.pem' }).status, 200);
+		t.assert_deep_equal([ uci(c).private_key, uci(c).priv_key ], [ '/alias.pem', null ]);
+		c = box({ ...STA, private_key: '/luci.pem', priv_key: '/alias.pem' });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { private_key: null }).status, 200);
+		t.assert_deep_equal([ uci(c).private_key, uci(c).priv_key ], [ null, null ]);
+	});
+
+	t.it('a new server does not get a secret that is stored under its other name', () => {
+		let c = box({ ...AP, auth_server_addr: '192.0.2.1', auth_server_shared_secret: 'radsecret' });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { auth_server: [ '192.0.2.99' ] }).status, 200);
+		t.assert_deep_equal([ uci(c).auth_secret, uci(c).auth_server_shared_secret, uci(c).auth_server_addr ], [ null, null, null ]);
+	});
+
+	t.it('a radio does not come on with a value that is stored under its other name', () => {
+		let c = box({ ...AP, auth_server: '192.0.2.1', radius_das_client: 'radius.lan', radius_das_secret: 's' });
+		c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled: '1' };
+		t.assert_equal(handler.make(widev, { tx }).patch(c, ctx, 'radio0', { disabled: false }).status, 422);
+	});
+
+	t.it('a password that is stored beside another encryption goes to no server when EAP comes on', () => {
+		for (let e in [ 'none', 'psk2', 'sae' ]) {
+			let c = box({ ...STATION, encryption: e, key: 'correcthorse' });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { encryption: 'wpa2' }).status, 200, e);
+			t.assert_equal(uci(c).password, null, e);
+			c = box({ ...STATION, encryption: e, key: 'correcthorse' });
+			t.assert_equal(ifaces.replace(c, ctx, 'w1', { ...ifaces.get_one(c, ctx, 'w1').body, encryption: 'wpa3' }).status, 200, e);
+			t.assert_equal(uci(c).password, null, 'PUT ' + e);
+			c = box({ ...STATION, encryption: e, key: 'correcthorse' });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { encryption: 'wpa2', password: 'another' }).status, 200, e);
+			t.assert_equal(uci(c).password, 'another', e);
+		}
+		let c = box({ ...STATION, encryption: null });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { encryption: 'wpa2' }).status, 200);
+		t.assert_equal(uci(c).password, null, 'no stored encryption');
+	});
+
+	const MOVES = {
+		mode: 'adhoc',
+		ssid: 'other', eap_type: 'peap', auth: 'EAP-GTC', identity: 'x@other.example', anonymous_identity: 'y@other.example',
+		ca_cert: '/etc/ssl/other.crt', ca_cert_usesystem: false, subject_match: '/CN=other', altsubject_match: [ 'DNS:a.example.com' ],
+		domain_match: [ 'a.example.com', 'other.example' ], domain_suffix_match: [ 'example' ],
+	};
+
+	t.it('the password of a station does not follow it to another server', () => {
+		let bare = handler.make(wiface, { tx: { ...tx, bare: true } });
+		for (let f, v in MOVES) {
+			let change = { [f]: v };
+			for (let p in [ [ 'PATCH', (c, b) => ifaces.patch(c, ctx, 'w1', b) ],
+			                [ 'PUT', (c, b) => ifaces.replace(c, ctx, 'w1', { ...ifaces.get_one(c, ctx, 'w1').body, ...b }) ],
+			                [ 'JSON Patch', (c, b) => ifaces.patch(c, { ...ctx, json_patch: true }, 'w1',
+			                    map(keys(b), (k) => ({ op: 'add', path: '/' + k, value: b[k] }))) ],
+			                [ 'batch', (c, b) => bare.patch(c, { ...ctx, kernel_sink: [], batch_writes: true }, 'w1', b) ] ]) {
+				let what = p[0] + ' ' + f;
+				let c = box(STATION);
+				let r = p[1](c, change);
+				t.assert_equal(r.status, 200, sprintf("%s %J", what, r.body));
+				t.assert_equal(r.body.has_password, false, what);
+				t.assert_deep_equal(only(uci(c), SECRETS), { ...AP_SECRETS, private_key_passwd: 'keysecret' }, what);
+				c = box(STATION);
+				t.assert_equal(p[1](c, { ...change, password: 'another' }).status, 200, what);
+				t.assert_equal(uci(c).password, 'another', what);
+				c = box(STATION);
+				t.assert_equal(p[1](c, { [f]: ifaces.get_one(c, ctx, 'w1').body[f], hidden: true }).status, 200, what);
+				t.assert_equal(uci(c).password, 'eapsecret', what + ' sent back');
+			}
+			let c = box(STATION);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { [f]: null }).status, 200, f);
+			t.assert_equal(uci(c).password, null, f + ' null');
+			c = box({ ...STA, password: 'eapsecret' });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { [f]: f == 'ca_cert_usesystem' ? true : v }).status, 200, f);
+			t.assert_equal(uci(c).password, null, f + ' set for the first time');
+		}
+	});
+
+	t.it('a change that moves the password to no other server keeps it', () => {
+		for (let b in [ { hidden: true }, { device: 'radio1' }, { network: 'lan' }, { disabled: true }, { encryption: 'wpa3' }, { encryption: 'psk2', key: 'correcthorse' },
+		                { client_cert: '/etc/ssl/new.crt' }, { private_key: '/etc/ssl/new.pem' }, { ieee80211w: 2 } ]) {
+			let c = box(STATION);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', b).status, 200, sprintf("%J", b));
+			t.assert_equal(uci(c).password, 'eapsecret', sprintf("%J", b));
+		}
+	});
+
+	t.it('an option stored in another form, or left unset, is no change of the server', () => {
+		let c = box({ ...STATION, domain_match: 'a.example.com b.example.com', altsubject_match: 'DNS:a.example.com', ca_cert_usesystem: 'on' });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { domain_match: [ 'a.example.com', 'b.example.com' ],
+		                                            altsubject_match: [ 'DNS:a.example.com' ], ca_cert_usesystem: false }).status, 200);
+		t.assert_equal(uci(c).password, 'eapsecret');
+
+		let plain = { device: 'radio0', mode: 'sta', ssid: 'office', encryption: 'wpa2' };
+		for (let b in [ {}, { ca_cert: null, ca_cert_usesystem: null, domain_match: null }, { ca_cert: '', domain_match: [] } ]) {
+			c = box({ ...STA, password: 'eapsecret' });
+			t.assert_equal(ifaces.replace(c, ctx, 'w1', { ...plain, ...b }).status, 200);
+			t.assert_equal(uci(c).password, 'eapsecret', sprintf("PUT %J", b));
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', b).status, 200);
+			t.assert_equal(uci(c).password, 'eapsecret', sprintf("PATCH %J", b));
+		}
+		c = box({ ...STATION });
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', { ...ifaces.get_one(c, ctx, 'w1').body, ca_cert_usesystem: null }).status, 200);
+		t.assert_equal(uci(c).password, null, 'a PUT that unsets ca_cert_usesystem');
+	});
+
+	t.it('an EAP encryption needs no key with the RADIUS secret of an access point or the method of a station', () => {
+		let make = (body) => fields(ifaces.create(box(AP), ctx, { id: 'w2', device: 'radio0', ssid: 'x', encryption: 'wpa2', ...body }));
+		let refused = [ [ 'key', 'required' ] ];
+		t.assert_deep_equal(make({ mode: 'ap', auth_server: [ '192.0.2.1' ], auth_secret: 's' }), []);
+		t.assert_deep_equal(make({ auth_server: [ '192.0.2.1' ], auth_secret: 's' }), []);
+		t.assert_deep_equal(make({ mode: 'sta', eap_type: 'tls' }), []);
+		t.assert_deep_equal(make({ mode: 'ap', auth_server: [ '192.0.2.1' ] }), refused);
+		t.assert_deep_equal(make({ mode: 'ap', auth_server: [ '192.0.2.1' ], eap_type: 'tls' }), refused);
+		t.assert_deep_equal(make({ mode: 'sta', auth_secret: 's' }), refused);
+		t.assert_deep_equal(make({ mode: 'ap', encryption: 'psk2', auth_secret: 's' }), refused);
+	});
+
+	t.it('refuses a value that hostapd refuses', () => {
+		for (let p in [ [ 'auth_server', [ '192.0.2.1', 'radius.lan' ], 'auth_server[1]', 'invalid_format' ],
+		                [ 'acct_server', [ "192.0.2.1 x" ], 'acct_server[0]', 'invalid_format' ],
+		                [ 'auth_server', "192.0.2.1", 'auth_server', 'invalid_type' ],
+		                [ 'dae_client', '192.0.2.1 secret', 'dae_client', 'invalid_format' ],
+		                [ 'dae_client', 'radius.lan', 'dae_client', 'invalid_format' ],
+		                [ 'auth_port', 0, 'auth_port', 'out_of_range' ], [ 'acct_port', 65536, 'acct_port', 'out_of_range' ],
+		                [ 'dae_port', 0, 'dae_port', 'out_of_range' ], [ 'dynamic_vlan', 3, 'dynamic_vlan', 'not_in_enum' ],
+		                [ 'eap_type', 'pwd', 'eap_type', 'not_in_enum' ], [ 'auth', 'MSCHAPV2" x="', 'auth', 'not_in_enum' ] ])
+			t.assert_deep_equal(fields(ifaces.patch(box(AP), ctx, 'w1', { [p[0]]: p[1] })), [ [ p[2], p[3] ] ], sprintf("%J", p));
+		for (let s in AP_SECRETS) {
+			t.assert_deep_equal(fields(ifaces.patch(box(AP), ctx, 'w1', { [s]: chars(1025) })), [ [ s, 'out_of_range' ] ], s);
+			t.assert_deep_equal(fields(ifaces.patch(box(AP), ctx, 'w1', { [s]: "x\nssid2=y" })), [ [ s, 'invalid_format' ] ], s);
+			t.assert_equal(ifaces.patch(box(AP), ctx, 'w1', { [s]: 'a"b # c' }).status, 200, s);
+		}
+	});
+
+	t.it('refuses a station text that wpa_supplicant misreads, and names no secret in the message', () => {
+		for (let f in STA_WRITTEN) {
+			let as = (v) => type(STORED[f]) == "array" ? [ v ] : v;
+			let write = (v) => ifaces.patch(box(STA), ctx, 'w1', { [f]: as(v) });
+			let r = write('se"cr#et');
+			t.assert_deep_equal(fields(r), [ [ f, 'invalid_format' ] ], f);
+			t.assert_true(index(sprintf("%J", r.body), 'cr#et') < 0, f);
+			t.assert_deep_equal(fields(write(chars(513))), [ [ f, 'out_of_range' ] ], f);
+			t.assert_equal(write(chars(512)).status, 200, f);
+			t.assert_equal(write('a#b"c"').status, 200, f);
+		}
+		t.assert_deep_equal(fields(ifaces.patch(box(STA), ctx, 'w1', { domain_match: [ 'a"', 'b#' ] })), [ [ 'domain_match', 'invalid_format' ] ]);
+	});
+
+	t.it('a daemon without EAP refuses its config, so a write that sets a field of it is refused', () => {
+		const SMALL = { hostapd: [ 'sae' ], wpa_supplicant: [ 'sae' ] };
+		const FULL = { hostapd: [ 'eap' ], wpa_supplicant: [ 'eap' ] };
+		for (let f in [ 'auth_server', 'acct_server', ...STA_WRITTEN ]) {
+			let v = (type(STORED[f]) == "array") ? STORED[f] : VALUES[f] ?? STORED[f];
+			let base = (f in STA_WRITTEN) ? STA : AP, other = (f in STA_WRITTEN) ? AP : STA;
+			t.assert_deep_equal(fields(ifaces.patch(box(base, SMALL), ctx, 'w1', { [f]: v })), [ [ f, 'conflict' ] ], f);
+			t.assert_equal(ifaces.patch(box(base, FULL), ctx, 'w1', { [f]: v }).status, 200, f);
+			t.assert_equal(ifaces.patch(box(other, SMALL), ctx, 'w1', { [f]: v }).status, 200, f + ' in the other mode');
+			let c = box({ ...base, [f]: STORED[f] }, SMALL);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, 'stored ' + f);
+			t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200, 'PUT of the read with ' + f);
+			t.assert_deep_equal(map(filter(ifaces.sweep(box({ ...base, [f]: STORED[f] }, SMALL))[0].errors, (e) => e.code != 'required'), (e) => [ e.field, e.code ]), [ [ f, 'conflict' ] ], f);
+			t.assert_deep_equal(fields(ifaces.patch(box({ ...base, [f]: STORED[f], auth_server: '192.0.2.1', disabled: '1' }, SMALL), ctx, 'w1', { disabled: false })),
+			                    (base == AP && f != 'auth_server') ? [ [ 'auth_server', 'conflict' ], [ f, 'conflict' ] ] : [ [ f, 'conflict' ] ], f);
+		}
+	});
+
+	t.it('a stored value that the daemon refuses blocks no other write, and another bad value is refused', () => {
+		let c = box({ ...STA, auth_server: 'radius.lan', password: 'a"#b', dae_secret: chars(1025) });
+		t.assert_equal(ifaces.patch(c, ctx, 'w1', { hidden: true }).status, 200);
+		t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200);
+		t.assert_equal(uci(c).password, 'a"#b');
+		t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { auth_server: [ 'radius2.lan' ] })), [ [ 'auth_server[0]', 'invalid_format' ] ]);
+		t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { password: 'c"#d' })), [ [ 'password', 'invalid_format' ] ]);
 	});
 });

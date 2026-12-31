@@ -27137,7 +27137,7 @@
 		"/uapi/diagnostics": {
 			"get": {
 				"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+				"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement`, `time_zone`, `ieee80211r` or 802.1X option of `wireless/interfaces`, other than a host name of a server, that stops the SSID, the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 				"parameters": [
 					{
 						"name": "validate",
@@ -28387,7 +28387,7 @@
 					},
 					"invalid_sections": {
 						"type": "array",
-						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. Present only with ?validate=1.",
+						"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement`, `time_zone`, `ieee80211r` or 802.1X option of `wireless/interfaces`, other than a host name of a server, that stops the SSID, the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. Present only with ?validate=1.",
 						"items": {
 							"type": "object",
 							"required": [
@@ -37506,6 +37506,178 @@
 						"default": 0,
 						"description": "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV, and refuses them in mode sta and adhoc while `ieee80211w` is 0, unless the encryption turns the protection on."
 					},
+					"auth_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "RADIUS authentication servers of an access point, as IP addresses. netifd takes a list or words split at any whitespace, and a read gives an array. A write stores one server as a string, as LuCI does. hostapd tries the servers in order, all on `auth_port` with `auth_secret`. An enabled access point with an EAP `encryption` needs one, or hostapd refuses its whole config, and a write that leaves none is refused. A section that already has none takes other writes, and so does a PATCH of one with `eap_server`. A write refuses a host name, for which hostapd also refuses its whole config, and a stored one on an access point blocks each write that keeps it. On an access point without EAP, wifi-scripts also asks this server to accept each MAC address. A write that sets it in mode ap answers `conflict` when the hostapd of the router is built without EAP, and so without RADIUS"
+					},
+					"auth_port": {
+						"type": "integer",
+						"default": 1812,
+						"description": "Port of the RADIUS authentication servers"
+					},
+					"has_auth_secret": {
+						"type": "boolean",
+						"readOnly": true,
+						"description": "True if auth_secret is configured (never returned)"
+					},
+					"acct_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "RADIUS accounting servers of an access point, as IP addresses, read and stored as `auth_server` is. A write that sets it in mode ap answers `conflict` when the hostapd of the router is built without EAP, and so without RADIUS"
+					},
+					"acct_port": {
+						"type": "integer",
+						"default": 1813,
+						"description": "Port of the RADIUS accounting servers"
+					},
+					"has_acct_secret": {
+						"type": "boolean",
+						"readOnly": true,
+						"description": "True if acct_secret is configured (never returned)"
+					},
+					"dynamic_vlan": {
+						"type": "integer",
+						"default": 0,
+						"description": "VLAN of each station from the RADIUS server: 0 off, 1 optional, 2 required, which rejects a station without one. wifi-scripts stops the setup of the radio for another value"
+					},
+					"dae_client": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "IP address of the host that can send Disconnect and CoA requests (RFC 5176) to an EAP access point. wifi-scripts opens `dae_port` only with both this and `dae_secret`"
+					},
+					"dae_port": {
+						"type": "integer",
+						"default": 3799,
+						"description": "UDP port on which hostapd takes the requests of `dae_client`"
+					},
+					"has_dae_secret": {
+						"type": "boolean",
+						"readOnly": true,
+						"description": "True if dae_secret is configured (never returned)"
+					},
+					"eap_type": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "EAP method of a station with an EAP `encryption`. The shell wifi-scripts do not read the EAP options of a station with wpa3-mixed, and the ucode ones read them with every EAP mode"
+					},
+					"auth": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Inner authentication of a station with `eap_type` ttls, peap or fast. Unset, wifi-scripts takes MSCHAPV2. PAP, CHAP and MSCHAP work only with ttls. uapi does not model the options of the inner certificate that EAP-TLS reads, such as `client_cert2`"
+					},
+					"identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "EAP identity of a station. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"anonymous_identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Identity that a station sends outside the TLS tunnel. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"has_password": {
+						"type": "boolean",
+						"readOnly": true,
+						"description": "True if password is configured (never returned)"
+					},
+					"ca_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the CA certificate that signs the certificate of the RADIUS server. Without it and `ca_cert_usesystem`, a station accepts any server and can give it the password. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"ca_cert_usesystem": {
+						"type": "boolean",
+						"default": false,
+						"description": "Check the server against the CA bundle of the system in place of `ca_cert`. wifi-scripts ignores it when `/etc/ssl/certs/ca-certificates.crt` of the ca-bundle package is missing"
+					},
+					"client_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the client certificate, for `eap_type` tls. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"private_key": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the private key of `client_cert`. LuCI writes this option. The ucode wifi-scripts also read `priv_key`, which wins over it, and the shell ones read only `priv_key`. A read gives a stored `priv_key`, and a write of this field removes it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"has_private_key_passwd": {
+						"type": "boolean",
+						"readOnly": true,
+						"description": "True if private_key_passwd is configured (never returned)"
+					},
+					"subject_match": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Text that the subject of the server certificate must hold, such as `/CN=wifi.example.com`. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"altsubject_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Alternative names of which the server certificate must hold one, such as `DNS:wifi.example.com`. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
+					"domain_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Full domain names of which the server certificate must hold one. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
+					"domain_suffix_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Domain names of which one must be the name in the server certificate or a parent domain of it. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
 					"has_r0kh": {
 						"type": "boolean",
 						"readOnly": true,
@@ -37574,7 +37746,32 @@
 					"key": {
 						"type": "string",
 						"writeOnly": true,
-						"description": "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID"
+						"description": "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one, unless the section then holds `auth_secret` in mode ap or `eap_type` in another mode. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID"
+					},
+					"auth_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with the RADIUS authentication servers, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `auth_server` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes"
+					},
+					"acct_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with the RADIUS accounting servers, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `acct_server` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes"
+					},
+					"dae_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with `dae_client`, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `dae_client` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes"
+					},
+					"password": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "EAP password of a station, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored password, and an empty string removes it. A write that changes `mode`, `ssid`, `eap_type`, `auth`, `identity`, `anonymous_identity`, `ca_cert`, `ca_cert_usesystem`, `subject_match`, `altsubject_match`, `domain_match`, `domain_suffix_match`, or changes `encryption` to an EAP mode from another one, removes it too, unless it sends the password, so that another server does not get it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
+					},
+					"private_key_passwd": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Passphrase of `private_key`, accepted on write, masked on read. `priv_key_pwd` is to it what `priv_key` is to `private_key`. A null, or a write that leaves it out, keeps the stored one, and an empty string removes it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP"
 					},
 					"r0kh": {
 						"type": "array",
@@ -37954,10 +38151,222 @@
 							2
 						]
 					},
+					"auth_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "RADIUS authentication servers of an access point, as IP addresses. netifd takes a list or words split at any whitespace, and a read gives an array. A write stores one server as a string, as LuCI does. hostapd tries the servers in order, all on `auth_port` with `auth_secret`. An enabled access point with an EAP `encryption` needs one, or hostapd refuses its whole config, and a write that leaves none is refused. A section that already has none takes other writes, and so does a PATCH of one with `eap_server`. A write refuses a host name, for which hostapd also refuses its whole config, and a stored one on an access point blocks each write that keeps it. On an access point without EAP, wifi-scripts also asks this server to accept each MAC address. A write that sets it in mode ap answers `conflict` when the hostapd of the router is built without EAP, and so without RADIUS"
+					},
+					"auth_port": {
+						"type": "integer",
+						"default": 1812,
+						"description": "Port of the RADIUS authentication servers",
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"acct_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "RADIUS accounting servers of an access point, as IP addresses, read and stored as `auth_server` is. A write that sets it in mode ap answers `conflict` when the hostapd of the router is built without EAP, and so without RADIUS"
+					},
+					"acct_port": {
+						"type": "integer",
+						"default": 1813,
+						"description": "Port of the RADIUS accounting servers",
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"dynamic_vlan": {
+						"type": "integer",
+						"default": 0,
+						"description": "VLAN of each station from the RADIUS server: 0 off, 1 optional, 2 required, which rejects a station without one. wifi-scripts stops the setup of the radio for another value",
+						"enum": [
+							0,
+							1,
+							2
+						]
+					},
+					"dae_client": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "IP address of the host that can send Disconnect and CoA requests (RFC 5176) to an EAP access point. wifi-scripts opens `dae_port` only with both this and `dae_secret`"
+					},
+					"dae_port": {
+						"type": "integer",
+						"default": 3799,
+						"description": "UDP port on which hostapd takes the requests of `dae_client`",
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"eap_type": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "EAP method of a station with an EAP `encryption`. The shell wifi-scripts do not read the EAP options of a station with wpa3-mixed, and the ucode ones read them with every EAP mode",
+						"enum": [
+							"tls",
+							"ttls",
+							"peap",
+							"fast",
+							null
+						]
+					},
+					"auth": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Inner authentication of a station with `eap_type` ttls, peap or fast. Unset, wifi-scripts takes MSCHAPV2. PAP, CHAP and MSCHAP work only with ttls. uapi does not model the options of the inner certificate that EAP-TLS reads, such as `client_cert2`",
+						"enum": [
+							"PAP",
+							"CHAP",
+							"MSCHAP",
+							"MSCHAPV2",
+							"EAP-GTC",
+							"EAP-MD5",
+							"EAP-MSCHAPV2",
+							"EAP-TLS",
+							null
+						]
+					},
+					"identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "EAP identity of a station. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"anonymous_identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Identity that a station sends outside the TLS tunnel. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"ca_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the CA certificate that signs the certificate of the RADIUS server. Without it and `ca_cert_usesystem`, a station accepts any server and can give it the password. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"ca_cert_usesystem": {
+						"type": "boolean",
+						"default": false,
+						"description": "Check the server against the CA bundle of the system in place of `ca_cert`. wifi-scripts ignores it when `/etc/ssl/certs/ca-certificates.crt` of the ca-bundle package is missing"
+					},
+					"client_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the client certificate, for `eap_type` tls. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"private_key": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Path on the router of the private key of `client_cert`. LuCI writes this option. The ucode wifi-scripts also read `priv_key`, which wins over it, and the shell ones read only `priv_key`. A read gives a stored `priv_key`, and a write of this field removes it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"subject_match": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"description": "Text that the subject of the server certificate must hold, such as `/CN=wifi.example.com`. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"altsubject_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Alternative names of which the server certificate must hold one, such as `DNS:wifi.example.com`. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
+					"domain_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Full domain names of which the server certificate must hold one. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
+					"domain_suffix_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Domain names of which one must be the name in the server certificate or a parent domain of it. A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most 512 bytes in all"
+					},
 					"key": {
 						"type": "string",
 						"writeOnly": true,
-						"description": "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID"
+						"description": "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one, unless the section then holds `auth_secret` in mode ap or `eap_type` in another mode. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID"
+					},
+					"auth_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with the RADIUS authentication servers, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `auth_server` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes",
+						"maxLength": 1024
+					},
+					"acct_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with the RADIUS accounting servers, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `acct_server` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes",
+						"maxLength": 1024
+					},
+					"dae_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Secret shared with `dae_client`, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `dae_client` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most 1024 bytes",
+						"maxLength": 1024
+					},
+					"password": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "EAP password of a station, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored password, and an empty string removes it. A write that changes `mode`, `ssid`, `eap_type`, `auth`, `identity`, `anonymous_identity`, `ca_cert`, `ca_cert_usesystem`, `subject_match`, `altsubject_match`, `domain_match`, `domain_suffix_match`, or changes `encryption` to an EAP mode from another one, removes it too, unless it sends the password, so that another server does not get it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
+					},
+					"private_key_passwd": {
+						"type": "string",
+						"writeOnly": true,
+						"description": "Passphrase of `private_key`, accepted on write, masked on read. `priv_key_pwd` is to it what `priv_key` is to `private_key`. A null, or a write that leaves it out, keeps the stored one, and an empty string removes it. At most 512 bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP",
+						"maxLength": 512
 					},
 					"r0kh": {
 						"type": "array",
@@ -38685,9 +39094,208 @@
 							null
 						]
 					},
+					"auth_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"auth_port": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"acct_server": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"acct_port": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"dynamic_vlan": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"enum": [
+							0,
+							1,
+							2,
+							null
+						]
+					},
+					"dae_client": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true
+					},
+					"dae_port": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"maximum": 65535
+					},
+					"eap_type": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"enum": [
+							"tls",
+							"ttls",
+							"peap",
+							"fast",
+							null
+						]
+					},
+					"auth": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"enum": [
+							"PAP",
+							"CHAP",
+							"MSCHAP",
+							"MSCHAPV2",
+							"EAP-GTC",
+							"EAP-MD5",
+							"EAP-MSCHAPV2",
+							"EAP-TLS",
+							null
+						]
+					},
+					"identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"anonymous_identity": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"ca_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"ca_cert_usesystem": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"client_cert": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"private_key": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"subject_match": {
+						"type": [
+							"string",
+							"null"
+						],
+						"x-uapi-clear-on-omit": true,
+						"maxLength": 512
+					},
+					"altsubject_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"domain_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"domain_suffix_match": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
 					"key": {
 						"type": "string",
 						"writeOnly": true
+					},
+					"auth_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"maxLength": 1024
+					},
+					"acct_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"maxLength": 1024
+					},
+					"dae_secret": {
+						"type": "string",
+						"writeOnly": true,
+						"maxLength": 1024
+					},
+					"password": {
+						"type": "string",
+						"writeOnly": true,
+						"maxLength": 512
+					},
+					"private_key_passwd": {
+						"type": "string",
+						"writeOnly": true,
+						"maxLength": 512
 					},
 					"r0kh": {
 						"type": "array",

@@ -134,6 +134,23 @@ writes. Grant each one as if it were `*:rw`:
   leases. It also sets `addnhosts`, paths that the jail of dnsmasq gets
   read-only. dnsmasq answers with the names and addresses of the files there.
 
+`wireless:interfaces:rw` gives no root, but it decides where the router sends
+credentials. It sets the RADIUS servers that receive the logins of an access
+point, and `dae_client`, the host that can disconnect its stations through a UDP
+port that hostapd opens. A new server does not get a stored secret: a write that
+changes a server removes its secret, and a write that changes what decides the
+server of a station removes the stored `password`, unless the write sends the
+secret. For a station, these fields are `mode`, `ssid`, `eap_type`, `auth`,
+`identity`, `anonymous_identity`, `ca_cert`, `ca_cert_usesystem`,
+`subject_match`, `altsubject_match`, `domain_match` and `domain_suffix_match`,
+and a change of `encryption` to an EAP mode from another one. A holder can still
+break the login that way, put in a login of their own, or enable a station that
+was stored as an EAP station and is disabled. That station gives its password to
+an access point that announces its SSID and passes the stored checks, as it did
+before it was disabled. With neither `ca_cert` nor `ca_cert_usesystem`, there is
+no check. `ca_cert`, `client_cert` and `private_key` are paths that
+wpa_supplicant opens as root, and uapi returns no content of them.
+
 The list is not complete: several uci options name a script that a daemon runs
 as root.
 A parent scope includes them, so `system:rw` grants the first three. Deepest
