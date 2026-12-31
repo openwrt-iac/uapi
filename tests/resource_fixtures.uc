@@ -53,13 +53,13 @@ const CASES = [
 	{
 		file: "firewall.zones.uc", id: "z1", pkg: "firewall",
 		modify: { key: "input", value: "REJECT" },
-		section: { family: 'ipv4', masq: '1', masq6: '1', masq_allow_invalid: '1', masq_src: ['lan', '!10.0.0.0/8'], masq_dest: ['192.0.2.0/24'], mtu_fix: '1', '.type': 'zone', name: 'probez', input: 'DROP', output: 'DROP', forward: 'DROP' },
+		section: { family: 'ipv4', masq: '1', masq6: '1', masq_allow_invalid: '1', masq_src: ['lan', '!10.0.0.0/8'], masq_dest: ['192.0.2.0/24'], mtu_fix: '1', log: '3', log_limit: '10/minute', '.type': 'zone', name: 'probez', input: 'DROP', output: 'DROP', forward: 'DROP' },
 	},
 	{
 		file: "firewall.rules.uc", id: "r1", pkg: "firewall",
 		modify: { key: "target", value: "REJECT" },
 		section: { enabled: '0', '.type': 'rule', target: 'ACCEPT', src: 'wan', proto: ['tcp'], dest_port: ['22'],
-		           limit: '10/minute', limit_burst: '5' },
+		           limit: '10/minute', limit_burst: '5', log: '1', log_limit: '5/second' },
 	},
 	{
 		file: "firewall.rules.uc", id: "r2", pkg: "firewall",
@@ -68,12 +68,13 @@ const CASES = [
 	{
 		file: "firewall.redirects.uc", id: "d1", pkg: "firewall",
 		section: { enabled: '0', '.type': 'redirect', target: 'SNAT', src: 'wan', dest: 'lan',
-		           src_dip: '10.0.0.5', src_dport: '8080', limit: '10/minute', limit_burst: '5' },
+		           src_dip: '10.0.0.5', src_dport: '8080', limit: '10/minute', limit_burst: '5',
+		           log: 'redirected: ', log_limit: '5' },
 	},
 	{
 		file: "firewall.nat.uc", id: "n1", pkg: "firewall",
 		section: { enabled: '0', '.type': 'nat', target: 'SNAT', src: 'wan', snat_ip: '10.0.0.1',
-		           limit: '10/minute', limit_burst: '5' },
+		           limit: '10/minute', limit_burst: '5', log: 'yes' },
 	},
 	{
 		file: "firewall.forwardings.uc", id: "f1", pkg: "firewall",

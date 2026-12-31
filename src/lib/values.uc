@@ -905,6 +905,43 @@ function match_limit_schema(section) {
 	};
 }
 
+// fw4 prints `log` into the ruleset, and nft refuses to load any of it for a prefix over 127 bytes, or
+// with a `$` that no digit follows, which starts a variable there. That happens only when fw4 renders
+// the section, so a stored value that it does not render blocks no other write.
+const LOG_PREFIX_MAX = 127;
+
+function fw_log_errors(errs, json, conn, id) {
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	let moved = (opt) => stored == null || stored[opt] !== json[opt];
+	let named = normalize_bool(json.log, null);
+	let logs = type(json.log) == "string" && json.log != "" && named !== false;
+	let rendered = logs && json.enabled !== false;
+	if (logs && (rendered || moved("log"))) {
+		if (named) {
+			if (match(json.name ?? "", /\$([^0-9]|$)/))
+				push(errs, { field: "name", code: "conflict",
+				             message: "holds a `$`, which nft reads as a variable in the log prefix that `log` makes of the name, so fw4 would apply no ruleset" });
+		}
+		else if (match(json.log, /\$([^0-9]|$)/))
+			push(errs, { field: "log", code: "invalid_format",
+			             message: "holds a `$`, which nft reads as a variable, so fw4 would apply no ruleset" });
+		else if (length(json.log) > LOG_PREFIX_MAX)
+			push(errs, { field: "log", code: "out_of_range",
+			             message: sprintf("must be at most %d bytes, the limit of nft for a log prefix: fw4 would apply no ruleset", LOG_PREFIX_MAX) });
+	}
+	fw_limit_errors(errs, "log_limit", json.log_limit, 0, rendered || moved("log_limit"));
+}
+
+function log_schema(section, off) {
+	return { type: ["string", "null"], "x-uapi-write": { maxLength: LOG_PREFIX_MAX },
+	         description: sprintf("Log the packets that this %s matches. 1, on, true or yes log with the name of the %s as the prefix, and LuCI writes 1. 0, off, false or no do not log%s. Any other value is the prefix itself, of at most %d bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.", section, section, off ?? "", LOG_PREFIX_MAX) };
+}
+
+function log_limit_schema(section) {
+	return { type: ["string", "null"],
+	         description: sprintf("The most log messages of this %s, %s Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`.", section, LIMIT_FORM) };
+}
+
 // fw4's parse_icmptype: a name of its ICMP table, of its ICMPv6 table or of both, case-sensitive, or a
 // number with an optional code, which it matches in both families.
 const ICMP_NAMES = {
@@ -972,6 +1009,7 @@ return {
 	MARK_RE, MARK_MATCH_RE, MARK_MAX, masked_value_exceeds, fw_enum, fw_target, fw_family,
 	fw_bool, FW_BOOL_REFUSED, fw_refused_bools, fw_refused_options, fw_icmp_families, match_changed,
 	string_or_null, fw_limit, nft_overflows, fw_burst, fw_limit_errors, LIMIT_FORM,
+	fw_log_errors, log_schema, log_limit_schema,
 	match_limit_from_uci, match_limit_to_uci, match_limit_errors, match_limit_schema,
 	PORT_RE, PORT_MATCH_RE, PORT_MAX, port_problem,
 	PROTO_RE, PROTO_MAX, proto_problem, port_proto_conflict, MUSL_PROTOCOLS,

@@ -32,6 +32,8 @@ function fromUci(section) {
 		target: values.fw_target(section.target, TARGETS, "DNAT") ?? "DNAT",
 		enabled: fw_bool(section.enabled, true),
 		...values.match_limit_from_uci(section),
+		log: values.string_or_null(section.log),
+		log_limit: values.string_or_null(section.log_limit),
 		match: {
 			src_zone: section.src ?? null,
 			dest_zone: section.dest ?? null,
@@ -57,6 +59,8 @@ function toUci(json) {
 	if (json.name != null) out.name = json.name;
 	if (json.target != null) out.target = json.target;
 	out.enabled = (json.enabled != null) ? (json.enabled ? "1" : "0") : [];
+	out.log = is_set(json.log) ? json.log : [];
+	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
@@ -77,6 +81,9 @@ function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled", "reflection" ]);
 	values.match_limit_errors(errs, json, conn, id, delta, partial);
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log", "log_limit" ],
+	                          (v) => type(v) != "string", "a string or null");
+	values.fw_log_errors(errs, json, conn, id);
 
 	let m = json.match ?? {};
 	if (type(m) != "object") {
@@ -204,6 +211,8 @@ return {
 		target: { type: "string", enum: TARGETS, default: "DNAT",
 		          description: "DNAT forwards an incoming connection onward. SNAT rewrites the source of forwarded traffic and additionally needs match.dest_zone and match.src_dip; it is the legacy spelling, and LuCI migrates such sections to firewall/nat, so prefer that resource for new source NAT" },
 		...values.match_limit_schema("redirect"),
+		log: values.log_schema("redirect"),
+		log_limit: values.log_limit_schema("redirect"),
 		match: {
 			type: "object",
 			required: ["src_zone"],

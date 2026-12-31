@@ -32,6 +32,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that limit the masquerading, and a leading `!` negates an entry. A write
   refuses an entry that fw4 cannot resolve, since fw4 then skips the whole zone.
   (#540)
+- **The log fields of the firewall**: `log` on `firewall/zones`,
+  `firewall/rules`, `firewall/redirects` and `firewall/nat`, and `log_limit` on
+  the first three. On a zone `log` is a number, 1 for the packets that the zone
+  refuses, 2 for those that `mtu_fix` changes. On the others it is a string, `1`
+  to log with the name as the prefix, or a prefix. A write refuses a prefix or a
+  rate for which nft would load no ruleset. (#541)
 
 ### Removed
 

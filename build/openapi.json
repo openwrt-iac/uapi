@@ -28729,6 +28729,20 @@
 						],
 						"description": "How many packets above `limit` match in a burst. Unset or 0, nft applies 5. It has no effect without `limit`. A read gives the number as fw4 parses it, so `0x10` reads 16. A stored value that is no integer reads null, and it is an error where it stops fw4 or nft."
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this rule matches. 1, on, true or yes log with the name of the rule as the prefix, and LuCI writes 1. 0, off, false or no do not log, and a rule of target REJECT or DROP then also keeps its packets out of the log of the zone. firewall4 before 2026-12-29 still logs them there. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section."
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of this rule, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`."
+					},
 					"match": {
 						"type": "object",
 						"description": "A target of NOTRACK requires `src_zone` here, a named zone other than `*`.",
@@ -28989,6 +29003,21 @@
 						"minimum": 0,
 						"maximum": 4294967295
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this rule matches. 1, on, true or yes log with the name of the rule as the prefix, and LuCI writes 1. 0, off, false or no do not log, and a rule of target REJECT or DROP then also keeps its packets out of the log of the zone. firewall4 before 2026-12-29 still logs them there. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.",
+						"maxLength": 127
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of this rule, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`."
+					},
 					"match": {
 						"type": "object",
 						"description": "A target of NOTRACK requires `src_zone` here, a named zone other than `*`.",
@@ -29237,6 +29266,19 @@
 						"minimum": 0,
 						"maximum": 4294967295
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"maxLength": 127
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
 					"match": {
 						"type": [
 							"object",
@@ -29464,6 +29506,21 @@
 						"default": false,
 						"description": "Clamp MSS to PMTU for traffic in this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
 					},
+					"log": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"default": 0,
+						"description": "What to log, as a sum of bits: 1 for the packets that the zone rejects or drops, which LuCI calls the filter table, except those of a rule with `log` 0, and 2 for the packets that `mtu_fix` changes, which LuCI calls the mangle table. 0 logs nothing. A stored list or a value that is no number reads null and is an error of the section, because fw4 then skips the zone. A write of the field replaces such a value, and a null removes it."
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of the zone, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. It also limits the log of a rule or redirect of the zone that has no `log_limit`."
+					},
 					"family": {
 						"type": "string",
 						"enum": [
@@ -29605,6 +29662,22 @@
 						"default": false,
 						"description": "Clamp MSS to PMTU for traffic in this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
 					},
+					"log": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"default": 0,
+						"description": "What to log, as a sum of bits: 1 for the packets that the zone rejects or drops, which LuCI calls the filter table, except those of a rule with `log` 0, and 2 for the packets that `mtu_fix` changes, which LuCI calls the mangle table. 0 logs nothing. A stored list or a value that is no number reads null and is an error of the section, because fw4 then skips the zone. A write of the field replaces such a value, and a null removes it.",
+						"minimum": 0
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of the zone, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. It also limits the log of a rule or redirect of the zone that has no `log_limit`."
+					},
 					"family": {
 						"type": "string",
 						"enum": [
@@ -29724,6 +29797,19 @@
 							"null"
 						]
 					},
+					"log": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
 					"family": {
 						"type": [
 							"string",
@@ -29787,6 +29873,20 @@
 							"null"
 						],
 						"description": "How many packets above `limit` match in a burst. Unset or 0, nft applies 5. It has no effect without `limit`. A read gives the number as fw4 parses it, so `0x10` reads 16. A stored value that is no integer reads null, and it is an error where it stops fw4 or nft."
+					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this redirect matches. 1, on, true or yes log with the name of the redirect as the prefix, and LuCI writes 1. 0, off, false or no do not log. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section."
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of this redirect, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`."
 					},
 					"match": {
 						"type": "object",
@@ -30013,6 +30113,21 @@
 						"minimum": 0,
 						"maximum": 4294967295
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this redirect matches. 1, on, true or yes log with the name of the redirect as the prefix, and LuCI writes 1. 0, off, false or no do not log. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.",
+						"maxLength": 127
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The most log messages of this redirect, a rate with an optional unit of second, minute, hour or day, such as `10/minute`. A rate without a unit is per second. A stored list reads null and is an error, because fw4 then skips the section. Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`."
+					},
 					"match": {
 						"type": "object",
 						"required": [
@@ -30232,6 +30347,19 @@
 						"minimum": 0,
 						"maximum": 4294967295
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"maxLength": 127
+					},
+					"log_limit": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
 					"match": {
 						"type": "object",
 						"properties": {
@@ -30410,6 +30538,13 @@
 							"null"
 						],
 						"description": "How many packets above `limit` match in a burst. Unset or 0, nft applies 5. It has no effect without `limit`. A read gives the number as fw4 parses it, so `0x10` reads 16. A stored value that is no integer reads null, and it is an error where it stops fw4 or nft."
+					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this NAT rule matches. 1, on, true or yes log with the name of the NAT rule as the prefix, and LuCI writes 1. 0, off, false or no do not log. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section."
 					},
 					"match": {
 						"type": "object",
@@ -30592,6 +30727,14 @@
 						"minimum": 0,
 						"maximum": 4294967295
 					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Log the packets that this NAT rule matches. 1, on, true or yes log with the name of the NAT rule as the prefix, and LuCI writes 1. 0, off, false or no do not log. Any other value is the prefix itself, of at most 127 bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.",
+						"maxLength": 127
+					},
 					"match": {
 						"type": "object",
 						"properties": {
@@ -30762,6 +30905,13 @@
 						],
 						"minimum": 0,
 						"maximum": 4294967295
+					},
+					"log": {
+						"type": [
+							"string",
+							"null"
+						],
+						"maxLength": 127
 					},
 					"match": {
 						"type": [

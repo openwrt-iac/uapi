@@ -38,6 +38,8 @@ function fromUci(section) {
 		set_xmark: section.set_xmark ?? null,
 		set_dscp: section.set_dscp ?? null,
 		...values.match_limit_from_uci(section),
+		log: values.string_or_null(section.log),
+		log_limit: values.string_or_null(section.log_limit),
 		match: {
 			src_zone: section.src ?? null,
 			dest_zone: section.dest ?? null,
@@ -63,6 +65,8 @@ function toUci(json) {
 	if (json.set_mark != null) out.set_mark = json.set_mark;
 	if (json.set_xmark != null) out.set_xmark = json.set_xmark;
 	if (json.set_dscp != null) out.set_dscp = json.set_dscp;
+	out.log = is_set(json.log) ? json.log : [];
+	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
@@ -166,6 +170,9 @@ function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled" ]);
 	values.match_limit_errors(errs, json, conn, id, delta, partial);
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log", "log_limit" ],
+	                          (v) => type(v) != "string", "a string or null");
+	values.fw_log_errors(errs, json, conn, id);
 
 	// The request, not the stored section: LuCI stores a HELPER rule with its set_helper, and fw4 applies it.
 	if (!partial && (delta ?? json).target == "HELPER")
@@ -294,6 +301,8 @@ return {
 		set_dscp: { type: ["string", "null"], pattern: DSCP_RE,
 		            description: "DSCP class to apply: a symbolic name (CS0-CS7, BE, LE, AF11-AF43, EF, case-insensitive) or a number 0-63. Requires target DSCP" },
 		...values.match_limit_schema("rule"),
+		log: values.log_schema("rule", ", and a rule of target REJECT or DROP then also keeps its packets out of the log of the zone. firewall4 before 2026-12-29 still logs them there"),
+		log_limit: values.log_limit_schema("rule"),
 		match: {
 			type: "object",
 			description: "A target of NOTRACK requires `src_zone` here, a named zone other than `*`.",

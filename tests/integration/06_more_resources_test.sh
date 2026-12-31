@@ -31,6 +31,13 @@ echo "$badmasq" | tail -1 | grep -q '^422$' || fail "masq_src with an unknown ne
 unmasq=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/zones/$zid" -d '{"masq": false, "masq_src": null, "masq_dest": null}')
 echo "$unmasq" | tail -1 | grep -q '^200$' || fail "zone PATCH that clears masq_src expected 200: $unmasq"
 
+echo "--- log and log_limit of a zone reach the ruleset ---"
+zlog=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/zones/$zid" -d '{"input": "DROP", "log": 1, "log_limit": "9/minute"}')
+echo "$zlog" | tail -1 | grep -q '^200$' || fail "zone PATCH of log expected 200: $zlog"
+assert_fw4_emits 'log prefix "drop uapi_test in: "'
+assert_fw4_emits "rate 9/minute"
+assert_fw4_loads
+
 echo "--- POST /firewall/redirects against the new zone ---"
 redirect=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/redirects" -d '{
 	"target": "DNAT",

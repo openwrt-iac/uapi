@@ -7,6 +7,12 @@ const VALID_FAMILIES = { "any": true, "ipv4": true, "ipv6": true };
 
 const BOOLS = [ "masq", "masq6", "masq_allow_invalid", "mtu_fix" ];
 
+// fw4's parse_int is `+val`, and it tests bits of the result, so the fraction of 1.5 does not count.
+function log_bits(v) {
+	let n = (type(v) == "string") ? int(+v) : null;
+	return (type(n) == "int") ? n : null;
+}
+
 function fromUci(section) {
 	let anonymous = !!section['.anonymous'];
 	return {
@@ -23,6 +29,8 @@ function fromUci(section) {
 		masq_dest: values.as_word_list_or_null(section.masq_dest),
 		masq_allow_invalid: fw_bool(section.masq_allow_invalid, false),
 		mtu_fix: fw_bool(section.mtu_fix, false),
+		log: (section.log == null) ? 0 : log_bits(section.log),
+		log_limit: values.string_or_null(section.log_limit),
 		family: values.fw_family(section.family) ?? "any",
 		runtime: {},
 	};
@@ -39,6 +47,8 @@ function toUci(json) {
 		out[opt] = (json[opt] != null) ? (json[opt] ? "1" : "0") : [];
 	if (type(json.masq_src) == "array" && length(json.masq_src) > 0) out.masq_src = json.masq_src;
 	if (type(json.masq_dest) == "array" && length(json.masq_dest) > 0) out.masq_dest = json.masq_dest;
+	out.log = (json.log != null) ? "" + json.log : [];
+	out.log_limit = (type(json.log_limit) == "string" && json.log_limit != "") ? json.log_limit : [];
 	if (json.family != null && json.family != "any") out.family = json.family;
 	return out;
 }
@@ -62,6 +72,9 @@ function validate(json, conn, id, delta, partial) {
 
 	values.require_present(errs, json, "name");
 	values.fw_refused_bools(errs, conn, id, delta, partial, BOOLS);
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log" ], (v) => log_bits(v) == null, "an integer or null");
+	values.fw_refused_options(errs, conn, id, delta, partial, [ "log_limit" ], (v) => type(v) != "string", "a string or null");
+	values.fw_limit_errors(errs, "log_limit", json.log_limit, 0, true);
 
 	for (let key in [ "masq_src", "masq_dest" ]) {
 		let nets = values.as_list(json[key]);
@@ -114,5 +127,9 @@ return {
 		                      description: "Leave out the rule that drops forwarded traffic of the conntrack state invalid, which fw4 adds to a zone that masquerades. Asymmetric routes can need it. " + values.FW_BOOL_REFUSED },
 		mtu_fix: { "x-uapi-read-nullable": true, type: "boolean", default: false,
 		           description: "Clamp MSS to PMTU for traffic in this zone. " + values.FW_BOOL_REFUSED },
+		log:     { "x-uapi-read-nullable": true, type: "integer", default: 0, "x-uapi-write": { minimum: 0 },
+		           description: "What to log, as a sum of bits: 1 for the packets that the zone rejects or drops, which LuCI calls the filter table, except those of a rule with `log` 0, and 2 for the packets that `mtu_fix` changes, which LuCI calls the mangle table. 0 logs nothing. A stored list or a value that is no number reads null and is an error of the section, because fw4 then skips the zone. A write of the field replaces such a value, and a null removes it." },
+		log_limit: { type: ["string", "null"],
+		             description: "The most log messages of the zone, " + values.LIMIT_FORM + " It also limits the log of a rule or redirect of the zone that has no `log_limit`." },
 	},
 };
