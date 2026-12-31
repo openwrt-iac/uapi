@@ -57,6 +57,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ednspacket_max`, `queryport`, `addnhosts`, `nohosts`, `interface`,
   `notinterface` and `listen_address`. A write refuses a value with which
   dnsmasq does not start or crashes. (#535)
+- **`wireless/interfaces` models the 802.11k, 802.11v and 802.11w options of
+  LuCI**: `ieee80211k`, `rrm_neighbor_report`, `rrm_beacon_report`,
+  `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`,
+  `time_advertisement`, `time_zone`, `proxy_arp`, `ieee80211w`,
+  `ieee80211w_max_timeout`, `ieee80211w_retry_timeout` and `ocv`. A PUT that
+  leaves one out removes it, as it did before. A write that turns on an option
+  that the installed hostapd or wpa_supplicant is built without answers 422
+  `conflict`. A section on which uci holds one of the two timeouts outside 1 to
+  4294967295, for which wifi-scripts stops the radio, answers 422 `out_of_range`
+  to a write that keeps it, under the broken-state carve-out of
+  `docs/versioning.md`. (#537)
 
 ### Removed
 

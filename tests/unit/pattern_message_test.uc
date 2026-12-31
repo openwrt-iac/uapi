@@ -22,6 +22,7 @@ const RULES = {
 		(s) => { let w = filter(split(s, /[ \t]/), (e) => e != ""); return length(w) >= 2 && only(w[0], "0123456789") && int(w[0]) > 0 && int(w[0]) <= 65535; },
 	"must be a host name or an address, in one word that holds a character other than 0, a dot and a colon, so not 0.0.0.0 or ::":
 		(s) => !holds(s, " \t") && length(filter(split(s, ""), (c) => index("0.:", c) < 0)) > 0,
+	"must be 4 to 255 bytes long": (s) => length(s) >= 4 && length(s) <= 255,
 	"must not end with a dot": (s) => last(s) != ".",
 	"must be one word, with no space or tab": (s) => !holds(s, " \t"),
 	"must be labels of 1 to 63 letters, digits, underscores and dashes, joined by dots, in a name that starts with a letter, a digit or an underscore and, if it holds a dash or a dot, ends with a letter or a digit, so it takes no final dot":

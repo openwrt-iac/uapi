@@ -37357,6 +37357,79 @@
 						"default": false,
 						"description": "Push the PMK-R1 to the other key holders instead of waiting for them to pull it"
 					},
+					"ieee80211k": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11k radio resource measurement of an access point. It turns on the two reports below, unless one is set to false"
+					},
+					"rrm_neighbor_report": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"description": "802.11k neighbor report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off"
+					},
+					"rrm_beacon_report": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"description": "802.11k beacon report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off"
+					},
+					"bss_transition": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v BSS transition management, with which an access point asks a station to roam. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"wnm_sleep_mode": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v WNM sleep mode, a longer sleep for stations. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"wnm_sleep_mode_no_keys": {
+						"type": "boolean",
+						"default": false,
+						"description": "Send no group key in the answer that ends a WNM sleep, a workaround for stations that take a key reinstallation there. It matters only with `wnm_sleep_mode`. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"proxy_arp": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v proxy ARP: the access point answers ARP requests for its stations, which can then stay asleep. The ucode wifi-scripts also turn station isolation on with it, whatever `isolate` holds. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"time_advertisement": {
+						"type": "integer",
+						"default": 0,
+						"description": "802.11v time advertisement in management frames: 0 off, 2 the UTC time. A read gives the number that wifi-scripts reads from the stored text. wifi-scripts stops the setup of the radio for a value other than 0 and 2"
+					},
+					"time_zone": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Local time zone that the access point advertises, as a POSIX TZ string such as `CET-1CEST,M3.5.0,M10.5.0/3`. LuCI shows it with `time_advertisement` 2. A write takes 4 to 255 bytes, the lengths that hostapd takes, so `UTC` is refused and `UTC0` is not"
+					},
+					"ieee80211w": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "802.11w management frame protection: 0 off, 1 optional, 2 required. It needs WPA2 or later. Unset, wifi-scripts takes 2 with sae, owe, wpa3 and wpa3-192, 1 with sae-mixed and wpa3-mixed, and 1 on an access point with an EHT `htmode`, except with sae-compat. It takes 0 otherwise. The ucode wifi-scripts take 2 where that is the default, and for each access point on 6 GHz, whatever is stored. A read gives the stored number, and wifi-scripts stops the setup of the radio for one outside 0 to 2"
+					},
+					"ieee80211w_max_timeout": {
+						"type": "integer",
+						"default": 1000,
+						"description": "802.11w association SA query maximum timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection"
+					},
+					"ieee80211w_retry_timeout": {
+						"type": "integer",
+						"default": 201,
+						"description": "802.11w association SA query retry timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection"
+					},
+					"ocv": {
+						"type": "integer",
+						"default": 0,
+						"description": "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, and refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV"
+					},
 					"has_r0kh": {
 						"type": "boolean",
 						"readOnly": true,
@@ -37707,6 +37780,99 @@
 						"type": "boolean",
 						"default": false,
 						"description": "Push the PMK-R1 to the other key holders instead of waiting for them to pull it"
+					},
+					"ieee80211k": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11k radio resource measurement of an access point. It turns on the two reports below, unless one is set to false"
+					},
+					"rrm_neighbor_report": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"description": "802.11k neighbor report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off"
+					},
+					"rrm_beacon_report": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"description": "802.11k beacon report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off"
+					},
+					"bss_transition": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v BSS transition management, with which an access point asks a station to roam. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"wnm_sleep_mode": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v WNM sleep mode, a longer sleep for stations. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"wnm_sleep_mode_no_keys": {
+						"type": "boolean",
+						"default": false,
+						"description": "Send no group key in the answer that ends a WNM sleep, a workaround for stations that take a key reinstallation there. It matters only with `wnm_sleep_mode`. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"proxy_arp": {
+						"type": "boolean",
+						"default": false,
+						"description": "802.11v proxy ARP: the access point answers ARP requests for its stations, which can then stay asleep. The ucode wifi-scripts also turn station isolation on with it, whatever `isolate` holds. It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI"
+					},
+					"time_advertisement": {
+						"type": "integer",
+						"default": 0,
+						"description": "802.11v time advertisement in management frames: 0 off, 2 the UTC time. A read gives the number that wifi-scripts reads from the stored text. wifi-scripts stops the setup of the radio for a value other than 0 and 2",
+						"enum": [
+							0,
+							2
+						]
+					},
+					"time_zone": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Local time zone that the access point advertises, as a POSIX TZ string such as `CET-1CEST,M3.5.0,M10.5.0/3`. LuCI shows it with `time_advertisement` 2. A write takes 4 to 255 bytes, the lengths that hostapd takes, so `UTC` is refused and `UTC0` is not",
+						"pattern": "^.{4,255}$"
+					},
+					"ieee80211w": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "802.11w management frame protection: 0 off, 1 optional, 2 required. It needs WPA2 or later. Unset, wifi-scripts takes 2 with sae, owe, wpa3 and wpa3-192, 1 with sae-mixed and wpa3-mixed, and 1 on an access point with an EHT `htmode`, except with sae-compat. It takes 0 otherwise. The ucode wifi-scripts take 2 where that is the default, and for each access point on 6 GHz, whatever is stored. A read gives the stored number, and wifi-scripts stops the setup of the radio for one outside 0 to 2",
+						"enum": [
+							0,
+							1,
+							2,
+							null
+						]
+					},
+					"ieee80211w_max_timeout": {
+						"type": "integer",
+						"default": 1000,
+						"description": "802.11w association SA query maximum timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection",
+						"minimum": 1,
+						"maximum": 4294967295
+					},
+					"ieee80211w_retry_timeout": {
+						"type": "integer",
+						"default": 201,
+						"description": "802.11w association SA query retry timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection",
+						"minimum": 1,
+						"maximum": 4294967295
+					},
+					"ocv": {
+						"type": "integer",
+						"default": 0,
+						"description": "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, and refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV",
+						"enum": [
+							0,
+							1,
+							2
+						]
 					},
 					"key": {
 						"type": "string",
@@ -38333,6 +38499,106 @@
 						"type": [
 							"boolean",
 							"null"
+						]
+					},
+					"ieee80211k": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"rrm_neighbor_report": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"rrm_beacon_report": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"bss_transition": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"wnm_sleep_mode": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"wnm_sleep_mode_no_keys": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"proxy_arp": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"time_advertisement": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"enum": [
+							0,
+							2,
+							null
+						]
+					},
+					"time_zone": {
+						"type": [
+							"string",
+							"null"
+						],
+						"pattern": "^.{4,255}$"
+					},
+					"ieee80211w": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"enum": [
+							0,
+							1,
+							2,
+							null
+						]
+					},
+					"ieee80211w_max_timeout": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"maximum": 4294967295
+					},
+					"ieee80211w_retry_timeout": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"maximum": 4294967295
+					},
+					"ocv": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"enum": [
+							0,
+							1,
+							2,
+							null
 						]
 					},
 					"key": {
