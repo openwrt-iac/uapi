@@ -27,7 +27,7 @@ segment=$(printf '%s' "$target" | tr / -)
 
 base=https://downloads.openwrt.org/snapshots/targets/$target
 sums=$(mktemp)
-curl -fsSL --http1.1 --retry 3 --retry-all-errors "$base/sha256sums" -o "$sums"
+"$root/tools/fetch-resume.sh" "$base/sha256sums" "$sums"
 line=$(grep -m1 "openwrt-sdk-${segment}_gcc-.*Linux-x86_64\.tar\.zst" "$sums")
 
 tarball=${line##* }
@@ -48,24 +48,11 @@ if [ "$cmd" != fetch ]; then
 	exit 2
 fi
 
-curl -fsSL --http1.1 --retry 3 --retry-all-errors "$base/sha256sums.sig" -o "$sums.sig"
+"$root/tools/fetch-resume.sh" "$base/sha256sums.sig" "$sums.sig"
 "${SIGNIFY:-signify-openbsd}" -V -q -p "$root/build/openwrt-snapshot-usign.pub" -x "$sums.sig" -m "$sums"
 
 mkdir -p "$dest"
-# The CDN cuts long transfers, and curl's own --retry starts the file over even with -C -, so each
-# attempt is a new curl that resumes from the partial file. A partial file left by an earlier run
-# would be resumed too. A fixed count of attempts ran out 38 MB short of a 300 MB snapshot SDK, so
-# only attempts that add nothing count against the limit.
-rm -f "/tmp/$tarball"
-got=0
-stalled=0
-until curl -fsSL --http1.1 -C - -o "/tmp/$tarball" "$base/$tarball"; do
-	now=$(wc -c < "/tmp/$tarball" 2>/dev/null || echo 0)
-	if [ "$now" -gt "$got" ]; then stalled=0; else stalled=$((stalled + 1)); fi
-	got=$now
-	[ $stalled -lt 5 ] || exit 1
-	sleep 5
-done
+"$root/tools/fetch-resume.sh" "$base/$tarball" "/tmp/$tarball"
 printf '%s\n' "$line" > /tmp/openwrt-sdk-sums.one
 ( cd /tmp && sha256sum -c openwrt-sdk-sums.one )
 tar --use-compress-program=unzstd -xf "/tmp/$tarball" -C "$dest" --strip-components=1
