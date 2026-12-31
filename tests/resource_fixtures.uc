@@ -288,7 +288,11 @@ const CASES = [
 		file: "dhcp.dnsmasq.uc", id: "main", pkg: "dhcp",
 		singleton: true,
 		modify: { key: "domain", value: "probe" },
-		section: { noresolv: '1', rebind_protection: '0', expandhosts: '1', domainneeded: '0', boguspriv: '0', filterwin2k: '1', authoritative: '0', readethers: '0', nonwildcard: '0', '.type': 'dnsmasq', domain: 'lan', local: '/lan/', leasefile: '/tmp/dhcp.leases' },
+		section: { noresolv: '1', rebind_protection: '0', expandhosts: '1', domainneeded: '0', boguspriv: '0', filterwin2k: '1', authoritative: '0', readethers: '0', nonwildcard: '0', '.type': 'dnsmasq', domain: 'lan', local: '/lan/', leasefile: '/tmp/dhcp.leases',
+		           strictorder: '1', allservers: '1', rebind_localhost: '1', localservice: '1', localise_queries: '1', nonegcache: '1',
+		           filter_aaaa: '1', filter_a: '1', logqueries: '1', nohosts: '1', min_cache_ttl: '60', max_cache_ttl: '3600',
+		           dnsforwardmax: '300', ednspacket_max: '1232', queryport: '5300', rebind_domain: [ 'example.lan' ], addnhosts: [ '/etc/hosts.lab' ],
+		           bogusnxdomain: [ '192.0.2.0/24' ], interface: [ 'lan' ], notinterface: [ 'wan' ], listen_address: [ '192.168.1.1' ] },
 	},
 	{
 		// dnsmasq.init reads maindhcp only from the section named odhcpd.

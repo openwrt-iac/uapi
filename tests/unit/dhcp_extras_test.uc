@@ -190,6 +190,105 @@ t.describe('dhcp.dnsmasq.validate', () => {
 	});
 });
 
+t.describe('dhcp.dnsmasq DNS options', () => {
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let h = handler.make_singleton(dnsmasq, { tx });
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let stored = (opts) => ubus.stub({ uci: { dhcp: { main: { '.type': 'dnsmasq', '.anonymous': false, ...opts } } } });
+	// /etc/config/dhcp of the dnsmasq package.
+	const STOCK = {
+		domainneeded: '1', boguspriv: '1', filterwin2k: '0', localise_queries: '1', rebind_protection: '1',
+		rebind_localhost: '1', local: '/lan/', domain: 'lan', expandhosts: '1', nonegcache: '0', cachesize: '1000',
+		authoritative: '1', readethers: '1', leasefile: '/tmp/dhcp.leases',
+		resolvfile: '/tmp/resolv.conf.d/resolv.conf.auto', nonwildcard: '1', localservice: '1',
+		ednspacket_max: '1232', filter_aaaa: '0', filter_a: '0',
+	};
+	const BOOLS = [ 'strictorder', 'allservers', 'rebind_localhost', 'localservice', 'localise_queries', 'nonegcache',
+	                'filter_aaaa', 'filter_a', 'logqueries', 'nohosts' ];
+	const VALUES = {
+		min_cache_ttl: [ 60, '60' ], max_cache_ttl: [ 3600, '3600' ], dnsforwardmax: [ 300, '300' ],
+		ednspacket_max: [ 1400, '1400' ], queryport: [ 5300, '5300' ],
+		rebind_domain: [ [ 'a.lan', '/b.lan/c.lan/' ] ], addnhosts: [ [ '/etc/hosts.lab' ] ],
+		bogusnxdomain: [ [ '192.0.2.1', '192.0.2.0/24', '2001:db8::/32' ] ], interface: [ [ 'lan', 'br-guest', 'eth*' ] ],
+		notinterface: [ [ 'wan' ] ], listen_address: [ [ '192.168.1.1', '::1' ] ],
+	};
+
+	t.it('reads the stock section, and a PATCH of the read changes no option', () => {
+		let c = stored(STOCK);
+		let body = h.get(c, ctx).body;
+		t.assert_deep_equal([ body.localise_queries, body.rebind_localhost, body.localservice, body.ednspacket_max, body.filter_a ],
+		                    [ true, true, true, 1232, false ]);
+		t.assert_equal(length(full_validate(dnsmasq, body, null)), 0);
+		for (let k in [ 'id', 'managed', 'runtime' ]) delete body[k];
+		t.assert_equal(h.patch(c, ctx, body).status, 200);
+		for (let k, v in STOCK) t.assert_equal(c._state.uci.dhcp.main[k], v, k);
+		let all = { ...STOCK, noresolv: '1', port: '54', server: [ '192.0.2.53' ], address: [ '/x.lan/192.0.2.1' ] };
+		let out = dnsmasq.toUci(dnsmasq.fromUci(all));
+		for (let k, v in all) t.assert_deep_equal(out[k], v, k);
+	});
+
+	t.it('stores each field under its uci option, and a null removes the option', () => {
+		for (let f in BOOLS) {
+			let c = stored({});
+			t.assert_equal(h.get(c, ctx).body[f], false, f);
+			t.assert_equal(h.patch(c, ctx, { [f]: true }).body[f], true, f);
+			t.assert_equal(c._state.uci.dhcp.main[f], '1', f);
+			h.patch(c, ctx, { [f]: false });
+			t.assert_equal(c._state.uci.dhcp.main[f], '0', f);
+			t.assert_equal(h.patch(c, ctx, { [f]: null }).status, 200, f);
+			t.assert_equal(c._state.uci.dhcp.main[f], null, f);
+		}
+		for (let f, v in VALUES) {
+			let c = stored({});
+			t.assert_equal(h.get(c, ctx).body[f], null, f);
+			let r = h.patch(c, ctx, { [f]: v[0] });
+			t.assert_deep_equal([ r.status, r.body[f] ], [ 200, v[0] ], f);
+			t.assert_deep_equal(c._state.uci.dhcp.main[f], v[1] ?? v[0], f);
+			t.assert_deep_equal([ h.patch(c, ctx, { [f]: null }).body[f], c._state.uci.dhcp.main[f] ], [ null, null ], f);
+		}
+	});
+
+	t.it('reads an option of a list field, which dnsmasq.init skips, as null', () => {
+		for (let f, v in VALUES)
+			if (type(v[0]) == 'array')
+				t.assert_equal(h.get(stored({ [f]: v[0][0] }), ctx).body[f], null, f);
+	});
+
+	t.it('refuses a queryport that is the port of dnsmasq, unless both are stored', () => {
+		let status = (uci, body) => h.patch(stored(uci), ctx, body).status;
+		t.assert_equal(status({ port: '5353' }, { queryport: 5353 }), 422);
+		t.assert_equal(status({ queryport: '5353' }, { port: 5353 }), 422);
+		t.assert_equal(status({ port: '5353', queryport: '53' }, { port: null }), 422);
+		t.assert_equal(status({ port: '5353' }, { queryport: 53 }), 200);
+		t.assert_equal(status({ port: '0' }, { queryport: 0 }), 200);
+		t.assert_equal(status({ queryport: '53' }, { nohosts: true }), 200);
+	});
+
+	t.it('refuses what stops or crashes dnsmasq, or adds to its config line', () => {
+		let label = '';
+		for (let i = 0; i < 64; i++) label += 'a';
+		let long = 'lan';
+		for (let i = 0; i < 16; i++) long = substr(label, 1) + '.' + long;
+		const BAD = {
+			min_cache_ttl: [ -1, 2147483648 ], max_cache_ttl: [ -1, 2147483648 ], dnsforwardmax: [ -1, 2147483648 ],
+			ednspacket_max: [ -1, 65536 ], queryport: [ -1, 65536, 53 ],
+			rebind_domain: [ [ label + '.com' ], [ long ], [ '/a.lan/' + label + '/' ], [ 'é.com' ], [ "a.lan\nport=0" ] ],
+			addnhosts: [ [ '' ], [ '/etc/a b' ], [ '/etc/*' ], [ "/etc/a\nport=0" ] ],
+			bogusnxdomain: [ [ '' ], [ 'lan' ], [ '192.0.2.0/33' ], [ '192.0.2.1,192.0.2.2' ], [ "192.0.2.1\nport=0" ] ],
+			interface: [ [ '' ], [ 'lan guest' ], [ 'lan,guest' ], [ "lan'" ], [ "lan\nport=0" ] ],
+			notinterface: [ [ '' ], [ 'lan guest' ], [ 'lan,guest' ], [ "lan'" ], [ "lan\nport=0" ] ],
+			listen_address: [ [ '' ], [ 'lan' ], [ 'fe80::1%lo' ], [ '192.0.2.1 ::1' ], [ "::1\nport=0" ] ],
+		};
+		for (let f, bad in BAD)
+			for (let v in bad) {
+				let c = stored({});
+				t.assert_equal(h.patch(c, ctx, { [f]: v }).status, 422, sprintf('%s %J', f, v));
+				t.assert_equal(c._state.uci.dhcp.main[f], null, f);
+			}
+		t.assert_equal(h.patch(stored({}), ctx, { rebind_domain: [ substr(label, 1) + '.com' ] }).status, 200);
+	});
+});
+
 t.describe('dhcp.odhcpd contract', () => {
 	t.it('declares package, type, reload', () => {
 		t.assert_equal(odhcpd.package, "dhcp");

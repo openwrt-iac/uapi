@@ -33,7 +33,7 @@ const ONE_WORD = [
 
 const SHELL_WORD = [
 	[ "snmpd.accesses.uc", "context" ],
-	[ "dhcp.dnsmasq.uc", "leasefile" ], [ "dhcp.dnsmasq.uc", "resolvfile" ],
+	[ "dhcp.dnsmasq.uc", "leasefile" ], [ "dhcp.dnsmasq.uc", "resolvfile" ], [ "dhcp.dnsmasq.uc", "addnhosts", true ],
 	[ "mwan3.rules.uc", "src_port" ], [ "mwan3.rules.uc", "dest_port" ],
 	[ "mwan3.rules.uc", "ipset" ],
 ];
@@ -43,6 +43,7 @@ const NARROW = [ [ "unbound.server.uc", "domain" ], [ "network.interfaces.uc", "
 const DNSMASQ_TEXT = [
 	[ "dhcp.dnsmasq.uc", "domain" ], [ "dhcp.dnsmasq.uc", "local" ],
 	[ "dhcp.dnsmasq.uc", "server", true ], [ "dhcp.dnsmasq.uc", "address", true ],
+	[ "dhcp.dnsmasq.uc", "rebind_domain", true ],
 	[ "dhcp.servers.uc", "domain" ],
 ];
 

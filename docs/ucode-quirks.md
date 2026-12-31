@@ -372,9 +372,8 @@ it shows. The routes of `route_allowed_ips` go to each entry, with the length
 that ucode's `int()` reads. `config_get_bool` gets a list joined the same way as
 `config_get`: read such a value with `config_get` before `shell_bool`.
 `config_list_foreach` is the opposite case: it walks the entries of a list and
-skips an option, so
-`dhcp/hosts.match_tag` and the `server` and `address` of `dhcp/dnsmasq` read an
-option as null.
+skips an option, so `dhcp/hosts.match_tag` and the lists of `dhcp/dnsmasq`, such
+as `server`, read an option as null.
 
 The reverse also holds: blob.c drops a `list` given to an attribute that is not
 an ARRAY, so

@@ -131,7 +131,8 @@ writes. Grant each one as if it were `*:rw`:
   script makes this directory writable for the group `odhcpd`, as root.
 - `dhcp:dnsmasq:rw` sets `leasefile`, a file that dnsmasq opens as root and
   rewrites with its
-  leases.
+  leases. It also sets `addnhosts`, paths that the jail of dnsmasq gets
+  read-only. dnsmasq answers with the names and addresses of the files there.
 
 The list is not complete: several uci options name a script that a daemon runs
 as root.

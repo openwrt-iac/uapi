@@ -100,6 +100,26 @@ for body in '{"domain":"lan\"x"}' '{"server":["1.2.3.4 #x"]}' '{"leasefile":"/tm
 done
 assert_dnsmasq_loads
 
+echo "--- dhcp/dnsmasq: the DNS options reach the config of dnsmasq, and a null takes them out ---"
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/dnsmasq" -d '{
+	"strictorder": true, "filter_aaaa": true, "min_cache_ttl": 60, "dnsforwardmax": 300,
+	"rebind_domain": ["uapi-rebind.lan"], "bogusnxdomain": ["192.0.2.0/24"], "notinterface": ["uapi-none0"]
+}')
+echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH of the DNS options expected 200: $r"
+for line in strict-order filter-AAAA min-cache-ttl=60 dns-forward-max=300 \
+	rebind-domain-ok=uapi-rebind.lan bogus-nxdomain=192.0.2.0/24 except-interface=uapi-none0; do
+	assert_dnsmasq_emits "$line"
+done
+assert_dnsmasq_loads
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/dhcp/dnsmasq" -d '{
+	"strictorder": null, "filter_aaaa": null, "min_cache_ttl": null, "dnsforwardmax": null,
+	"rebind_domain": null, "bogusnxdomain": null, "notinterface": null
+}')
+echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH that clears the DNS options expected 200: $r"
+for line in strict-order min-cache-ttl= rebind-domain-ok=uapi-rebind.lan except-interface=uapi-none0; do
+	assert_dnsmasq_omits "$line"
+done
+
 echo "--- dhcp/servers: dnsmasq parses the dhcp_option strings that the pattern takes ---"
 # This image gives lan no static address, so dnsmasq compiles no dhcp section, and the check runs
 # dnsmasq on the line that the init script writes for a dhcp_option.

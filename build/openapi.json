@@ -39992,6 +39992,157 @@
 						"type": "boolean",
 						"default": true
 					},
+					"strictorder": {
+						"type": "boolean",
+						"default": false,
+						"description": "Ask the upstream servers in the order in which the resolv file lists them, not first the ones that answered last."
+					},
+					"allservers": {
+						"type": "boolean",
+						"default": false,
+						"description": "Send each query to all upstream servers, and answer with the first reply."
+					},
+					"rebind_localhost": {
+						"type": "boolean",
+						"default": false,
+						"description": "Let an upstream answer in 127.0.0.0/8 or ::1 pass the rebind protection, as a DNS blocklist service (RBL) needs. dnsmasq.init reads it only while `rebind_protection` is true."
+					},
+					"localservice": {
+						"type": "boolean",
+						"default": false,
+						"description": "Answer only DNS clients whose address is in a subnet of the router. The stock config sets it. dnsmasq ignores it when `interface`, `notinterface` or `listen_address` holds an entry."
+					},
+					"localise_queries": {
+						"type": "boolean",
+						"default": false,
+						"description": "When a name of a hosts file has several IPv4 addresses, answer only the ones in the subnet of the interface that the query came in on, if there is one. The stock config sets it."
+					},
+					"nonegcache": {
+						"type": "boolean",
+						"default": false,
+						"description": "Do not cache negative answers, such as for a name that does not exist."
+					},
+					"filter_aaaa": {
+						"type": "boolean",
+						"default": false,
+						"description": "Remove the IPv6 addresses (AAAA) from the answers. With `filter_a` too, no answer holds an address."
+					},
+					"filter_a": {
+						"type": "boolean",
+						"default": false,
+						"description": "Remove the IPv4 addresses (A) from the answers. A client without IPv6 then reaches no name."
+					},
+					"logqueries": {
+						"type": "boolean",
+						"default": false,
+						"description": "Write each DNS query to syslog, with the address of the client. The log then holds the names that each client looks up, and older lines leave it sooner."
+					},
+					"nohosts": {
+						"type": "boolean",
+						"default": false,
+						"description": "Do not read `/etc/hosts`. The hosts files of `addnhosts` and of dnsmasq.init are still read."
+					},
+					"min_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Seconds that dnsmasq keeps an answer in its cache at least, for an answer with a shorter TTL. dnsmasq takes a value above 3600 as 3600, and wins over `max_cache_ttl` with it. 0 or unset keeps the TTL."
+					},
+					"max_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Seconds that dnsmasq keeps an answer in its cache at most. 0 or unset sets no limit."
+					},
+					"dnsforwardmax": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "DNS queries that can wait for an upstream server at the same time. dnsmasq takes 150 when it is unset. With 0, dnsmasq refuses every query that it would send upstream."
+					},
+					"ednspacket_max": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Largest EDNS UDP packet in bytes that dnsmasq takes and announces. dnsmasq takes 1232 when it is unset, and a value below 512 as 512. dnsmasq keeps only the low 16 bits of a stored value above 65535."
+					},
+					"queryport": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 65535,
+						"description": "Source port of every query to an upstream server. Unset, dnsmasq takes a random port for each, which protects against forged answers. 0 takes one port that the system chooses, without that protection. It must differ from `port`, which is 53 when it is unset, because dnsmasq otherwise forwards no query."
+					},
+					"rebind_domain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Domains whose upstream answers can hold a private address, each a dnsmasq `rebind-domain-ok`: a name such as `example.lan`, or several as `/a.lan/b.lan/`. A name covers its subdomains. dnsmasq.init reads it only while `rebind_protection` is true. A name with a label of more than 63 characters or a character outside ASCII is an error of the section, because dnsmasq crashes on the next query with it. Write such a name in its `xn--` form. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"addnhosts": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Paths of more hosts files, or of directories of them, that dnsmasq reads and answers from. The jail of dnsmasq gets each path read-only. dnsmasq.init splits a path at whitespace and expands `*`, `?` and `[` for the jail, so a write refuses them. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"bogusnxdomain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Addresses, each with an optional prefix length, that turn an upstream answer that holds one into a name that does not exist. dnsmasq does not start with an entry that is no address. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"interface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "The only interfaces on which dnsmasq answers DNS and DHCP, besides loopback, each a `network/interfaces` id or a device name, where a final `*` matches any ending. Unset, dnsmasq answers on all. A list without `lan` leaves the LAN without DNS and DHCP, and so does a list that holds only names that do not exist. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"notinterface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Interfaces on which dnsmasq answers neither DNS nor DHCP, each a `network/interfaces` id or a device name, where a final `*` matches any ending. It wins over `interface`. An entry `lan` leaves the LAN without DNS and DHCP, and `loopback` leaves the router itself without dnsmasq. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"listen_address": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "The only addresses on which dnsmasq answers DNS and DHCP, besides the interfaces of `interface`. A list without the LAN address of the router leaves the LAN without DNS and DHCP, and without `127.0.0.1` the router itself has none, unless `interface` holds an entry. dnsmasq does not start with an entry that is no address. An IPv6 address takes no `%` zone. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
 					"runtime": {
 						"type": "object",
 						"description": "Live state of this resource as the daemon reports it, read-only and never part of the desired state or of a plan diff. Empty {} when the resource reads no live state.",
@@ -40116,6 +40267,167 @@
 					"nonwildcard": {
 						"type": "boolean",
 						"default": true
+					},
+					"strictorder": {
+						"type": "boolean",
+						"default": false,
+						"description": "Ask the upstream servers in the order in which the resolv file lists them, not first the ones that answered last."
+					},
+					"allservers": {
+						"type": "boolean",
+						"default": false,
+						"description": "Send each query to all upstream servers, and answer with the first reply."
+					},
+					"rebind_localhost": {
+						"type": "boolean",
+						"default": false,
+						"description": "Let an upstream answer in 127.0.0.0/8 or ::1 pass the rebind protection, as a DNS blocklist service (RBL) needs. dnsmasq.init reads it only while `rebind_protection` is true."
+					},
+					"localservice": {
+						"type": "boolean",
+						"default": false,
+						"description": "Answer only DNS clients whose address is in a subnet of the router. The stock config sets it. dnsmasq ignores it when `interface`, `notinterface` or `listen_address` holds an entry."
+					},
+					"localise_queries": {
+						"type": "boolean",
+						"default": false,
+						"description": "When a name of a hosts file has several IPv4 addresses, answer only the ones in the subnet of the interface that the query came in on, if there is one. The stock config sets it."
+					},
+					"nonegcache": {
+						"type": "boolean",
+						"default": false,
+						"description": "Do not cache negative answers, such as for a name that does not exist."
+					},
+					"filter_aaaa": {
+						"type": "boolean",
+						"default": false,
+						"description": "Remove the IPv6 addresses (AAAA) from the answers. With `filter_a` too, no answer holds an address."
+					},
+					"filter_a": {
+						"type": "boolean",
+						"default": false,
+						"description": "Remove the IPv4 addresses (A) from the answers. A client without IPv6 then reaches no name."
+					},
+					"logqueries": {
+						"type": "boolean",
+						"default": false,
+						"description": "Write each DNS query to syslog, with the address of the client. The log then holds the names that each client looks up, and older lines leave it sooner."
+					},
+					"nohosts": {
+						"type": "boolean",
+						"default": false,
+						"description": "Do not read `/etc/hosts`. The hosts files of `addnhosts` and of dnsmasq.init are still read."
+					},
+					"min_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Seconds that dnsmasq keeps an answer in its cache at least, for an answer with a shorter TTL. dnsmasq takes a value above 3600 as 3600, and wins over `max_cache_ttl` with it. 0 or unset keeps the TTL.",
+						"maximum": 2147483647
+					},
+					"max_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Seconds that dnsmasq keeps an answer in its cache at most. 0 or unset sets no limit.",
+						"maximum": 2147483647
+					},
+					"dnsforwardmax": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "DNS queries that can wait for an upstream server at the same time. dnsmasq takes 150 when it is unset. With 0, dnsmasq refuses every query that it would send upstream.",
+						"maximum": 2147483647
+					},
+					"ednspacket_max": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"description": "Largest EDNS UDP packet in bytes that dnsmasq takes and announces. dnsmasq takes 1232 when it is unset, and a value below 512 as 512. dnsmasq keeps only the low 16 bits of a stored value above 65535.",
+						"maximum": 65535
+					},
+					"queryport": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 65535,
+						"description": "Source port of every query to an upstream server. Unset, dnsmasq takes a random port for each, which protects against forged answers. 0 takes one port that the system chooses, without that protection. It must differ from `port`, which is 53 when it is unset, because dnsmasq otherwise forwards no query."
+					},
+					"rebind_domain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						},
+						"description": "Domains whose upstream answers can hold a private address, each a dnsmasq `rebind-domain-ok`: a name such as `example.lan`, or several as `/a.lan/b.lan/`. A name covers its subdomains. dnsmasq.init reads it only while `rebind_protection` is true. A name with a label of more than 63 characters or a character outside ASCII is an error of the section, because dnsmasq crashes on the next query with it. Write such a name in its `xn--` form. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"addnhosts": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"*?[]+$"
+						},
+						"description": "Paths of more hosts files, or of directories of them, that dnsmasq reads and answers from. The jail of dnsmasq gets each path read-only. dnsmasq.init splits a path at whitespace and expands `*`, `?` and `[` for the jail, so a write refuses them. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"bogusnxdomain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						},
+						"description": "Addresses, each with an optional prefix length, that turn an upstream answer that holds one into a name that does not exist. dnsmasq does not start with an entry that is no address. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"interface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"',]+$"
+						},
+						"description": "The only interfaces on which dnsmasq answers DNS and DHCP, besides loopback, each a `network/interfaces` id or a device name, where a final `*` matches any ending. Unset, dnsmasq answers on all. A list without `lan` leaves the LAN without DNS and DHCP, and so does a list that holds only names that do not exist. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"notinterface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"',]+$"
+						},
+						"description": "Interfaces on which dnsmasq answers neither DNS nor DHCP, each a `network/interfaces` id or a device name, where a final `*` matches any ending. It wins over `interface`. An entry `lan` leaves the LAN without DNS and DHCP, and `loopback` leaves the router itself without dnsmasq. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
+					},
+					"listen_address": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						},
+						"description": "The only addresses on which dnsmasq answers DNS and DHCP, besides the interfaces of `interface`. A list without the LAN address of the router leaves the LAN without DNS and DHCP, and without `127.0.0.1` the router itself has none, unless `interface` holds an entry. dnsmasq does not start with an entry that is no address. An IPv6 address takes no `%` zone. dnsmasq.init passes only the entries of a list, so a stored option reads as null."
 					}
 				}
 			},
@@ -40246,6 +40558,166 @@
 							"boolean",
 							"null"
 						]
+					},
+					"strictorder": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"allservers": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"rebind_localhost": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"localservice": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"localise_queries": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"nonegcache": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"filter_aaaa": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"filter_a": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"logqueries": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"nohosts": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"min_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"max_cache_ttl": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"dnsforwardmax": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 2147483647
+					},
+					"ednspacket_max": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 65535
+					},
+					"queryport": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 0,
+						"maximum": 65535
+					},
+					"rebind_domain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						}
+					},
+					"addnhosts": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"*?[]+$"
+						}
+					},
+					"bogusnxdomain": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						}
+					},
+					"interface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"',]+$"
+						}
+					},
+					"notinterface": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^[^ \t\n\r\"',]+$"
+						}
+					},
+					"listen_address": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string",
+							"pattern": "^#*([^\"\n\r \t#]#*|[ \t])*$"
+						}
 					}
 				}
 			},
