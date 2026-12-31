@@ -23,7 +23,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 #
 # IMPORTANT: no test numbered after this one may depend on pristine stock config. PUT-self
 # cumulatively rewrites the VM's /etc/config/* via toUci, which drops uci options not in
-# any resource's schema_properties (e.g. firewall.rules' `option limit` / `list icmp_type`),
+# any resource's schema_properties (e.g. firewall.rules' `option set_helper`),
 # so a later test reading a stock value sees drift. This said "keep this test LAST-numbered"
 # while five tests already ran after it; the rule that holds is the narrower one, and each
 # of those tests writes the values it then asserts rather than reading what OpenWrt shipped.

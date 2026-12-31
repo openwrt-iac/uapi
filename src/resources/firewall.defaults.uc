@@ -1,40 +1,13 @@
 let values = require('values');
 let normalize_bool = values.normalize_bool;
 let fw_bool = values.fw_bool;
+let fw_limit = values.fw_limit;
+let fw_burst = values.fw_burst;
 
 const POLICIES = [ "ACCEPT", "REJECT", "DROP" ];
-const UNIT_NSECS = { second: 1000000000, minute: 60000000000, hour: 3600000000000, day: 86400000000000 };
-const RATE_UNITS = keys(UNIT_NSECS);
-const U64_MAX = 18446744073709551615;
 // fw4 reads these with parse_bool, which takes the spellings that normalize_bool takes.
 const BOOLS = [ "syn_flood", "drop_invalid", "tcp_syncookies", "flow_offloading", "flow_offloading_hw" ];
 const BOOL_REFUSED = " A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section: fw4 stops while it reads the defaults and applies no ruleset. A write of the field replaces such a value, and a null removes it.";
-
-// fw4's parse_limit: a rate, then a unit or a prefix of one, after a `!` that the syn_flood chain
-// ignores. fw4 applies a rate without a unit per second. Its `+m[1]` is a uint64 that stops at
-// 18446744073709551615, where int() gives NaN from 2^63 on.
-function fw_limit(v) {
-	let m = (type(v) == "string") ? match(trim(replace(v, /^[ \t]*!/, "")), /^([0-9]+)(\/([a-z]+))?$/) : null;
-	if (m == null) return null;
-	let unit = (m[3] == null) ? "second" : filter(RATE_UNITS, (u) => substr(u, 0, length(m[3])) == m[3])[0];
-	return (unit != null) ? { rate: +m[1], unit: unit } : null;
-}
-
-// nft_limit_init refuses a packet limit with -EOVERFLOW when rate + burst, or the nanoseconds of the
-// unit divided by the rate, times the burst, overflows a u64. fw4 writes no burst for a 0, and nft
-// then applies 5.
-function nft_overflows(limit, burst) {
-	let b = (burst == 0) ? 5 : burst;
-	let tmp = UNIT_NSECS[limit.unit] / limit.rate;
-	return limit.rate > U64_MAX - b || (tmp > 0 && b > U64_MAX / tmp);
-}
-
-// fw4's parse_int is `+val`, and its template prints the number into `burst <n> packets`, which nft
-// takes only as an integer: `0x10` and `1e3` are 16 and 1000, and `16.5` stops the load.
-function fw_burst(v) {
-	let n = (type(v) == "string") ? "" + (+v) : "";
-	return match(n, /^-?[0-9]+$/) ? int(n) : null;
-}
 
 // parse_defaults of fw4 throws when parse_options refuses an option, as it does for a list and for a
 // value that parse_bool, parse_int or parse_limit refuses.
@@ -99,7 +72,7 @@ function validate(json, conn, id, delta) {
 	let errs = [];
 	let limit = (type(json.synflood_rate) == "int") ? { rate: json.synflood_rate, unit: "second" } : fw_limit(json.synflood_rate);
 	let burst = json.synflood_burst ?? 50;
-	if (limit?.rate > 0 && type(burst) == "int" && burst >= 0 && nft_overflows(limit, burst))
+	if (limit?.rate > 0 && type(burst) == "int" && burst >= 0 && values.nft_overflows(limit, burst))
 		push(errs, { field: "synflood_rate", code: "out_of_range", live: json.syn_flood === true,
 		             message: "overflows 64 bits in the kernel with the burst, so nft refuses the limit and fw4 applies no ruleset while syn_flood is on: send another rate or a smaller burst" });
 	if (conn == null || id == null) return errs;

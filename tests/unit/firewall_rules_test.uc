@@ -452,3 +452,68 @@ t.describe('firewall.rules empty values', () => {
 		}
 	});
 });
+
+t.describe('firewall.rules icmp_type', () => {
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let tx = { acquire: () => ({}), release: () => null, reload: () => null, check_services: () => null };
+	let h = handler.make(rules, { tx });
+	let box = (s) => ubus.stub({ uci: { firewall: {
+		z: { '.type': 'zone', '.anonymous': false, name: 'wan' },
+		r: { '.type': 'rule', '.anonymous': false, target: 'ACCEPT', src: 'wan', ...s },
+	} } });
+	let stored = (c) => c._state.uci.firewall.r;
+	let gate = (match) => map(rules.validate({ target: 'ACCEPT', match }, null), (e) => [ e.field, e.code ]);
+
+	t.it('reads the option and the list that the stock config holds, and an unset one as null', () => {
+		let read = (v) => rules.fromUci({ '.name': 'r', '.type': 'rule', icmp_type: v }).match.icmp_type;
+		t.assert_deep_equal(read('echo-request'), [ 'echo-request' ]);
+		t.assert_deep_equal(read([ '130/0', '131/0' ]), [ '130/0', '131/0' ]);
+		t.assert_equal(read(null), null);
+	});
+
+	t.it('a PUT of the read keeps it, a PUT without it and a null PATCH remove it', () => {
+		let c = box({ proto: 'icmp', icmp_type: 'echo-request' });
+		let read = h.get_one(c, ctx, 'r').body;
+		delete read.runtime;
+		t.assert_equal(h.replace(c, ctx, 'r', read).status, 200);
+		t.assert_deep_equal(stored(c).icmp_type, [ 'echo-request' ]);
+		delete read.match.icmp_type;
+		t.assert_equal(h.replace(c, ctx, 'r', read).status, 200);
+		t.assert_equal(stored(c).icmp_type, null);
+
+		c = box({ proto: 'icmp', icmp_type: [ 'echo-request' ] });
+		t.assert_equal(h.patch(c, ctx, 'r', { match: { icmp_type: null } }).status, 200);
+		t.assert_equal(stored(c).icmp_type, null);
+		t.assert_equal(h.patch(c, ctx, 'r', { match: { icmp_type: [ '3/4', 'bad-header' ] } }).status, 200);
+		t.assert_deep_equal(stored(c).icmp_type, [ '3/4', 'bad-header' ]);
+	});
+
+	t.it('takes the names and the numbers that fw4 takes, and refuses the others', () => {
+		for (let v in [ 'echo-request', 'TOS-host-redirect', 'neighbor-solicitation', 'any', '8', '255/255' ])
+			t.assert_deep_equal(gate({ proto: [ 'icmp' ], icmp_type: [ v ] }), [], v);
+		for (let v in [ '', 'Echo-Request', 'echo', '256', '3/256', '3/', '-1', 'echo-request/0' ])
+			t.assert_deep_equal(gate({ proto: [ 'icmp' ], icmp_type: [ '8', v ] }), [ [ "match.icmp_type[1]", "invalid_format" ] ], v);
+	});
+
+	t.it('refuses types that fw4 would ignore, because no protocol or family has them', () => {
+		let conflict = [ [ "match.icmp_type", "conflict" ] ];
+		for (let p in [ null, [ 'tcp' ], [ 'all' ] ])
+			t.assert_deep_equal(gate({ proto: p, icmp_type: [ 'echo-request' ] }), conflict, sprintf("%J", p));
+		for (let p in [ [ 'icmp' ], [ 'ICMP' ], [ '1' ], [ 'icmpv6' ], [ '58' ], [ 'tcp', 'icmp' ] ])
+			t.assert_deep_equal(gate({ proto: p, icmp_type: [ 'echo-request' ] }), [], sprintf("%J", p));
+		t.assert_deep_equal(gate({ proto: [ 'icmp' ], family: 'ipv4', icmp_type: [ 'bad-header' ] }), conflict);
+		t.assert_deep_equal(gate({ proto: [ 'icmp' ], family: 'ipv6', icmp_type: [ 'host-unknown' ] }), conflict);
+		t.assert_deep_equal(gate({ proto: [ 'icmpv6' ], family: 'any', icmp_type: [ 'host-unknown' ] }), conflict);
+		t.assert_deep_equal(gate({ proto: [ 'icmp' ], family: 'any', icmp_type: [ 'bad-header' ] }), []);
+		t.assert_deep_equal(gate({ proto: [ 'icmp' ], family: 'ipv6', icmp_type: [ 'bad-header', 'host-unknown' ] }), []);
+	});
+
+	t.it('a stored type that fw4 ignores blocks no other write, and one that fw4 refuses does', () => {
+		let c = box({ proto: 'tcp', icmp_type: 'echo-request' });
+		t.assert_deep_equal(h.sweep(c), []);
+		t.assert_equal(h.patch(c, ctx, 'r', { name: 'x' }).status, 200);
+		t.assert_equal(h.patch(c, ctx, 'r', { match: { proto: [ 'udp' ] } }).status, 422);
+		c = box({ proto: 'icmp', icmp_type: 'bogus' });
+		t.assert_equal(h.patch(c, ctx, 'r', { name: 'x' }).body.errors[0].field, "match.icmp_type[0]");
+	});
+});

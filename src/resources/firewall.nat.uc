@@ -22,6 +22,7 @@ function fromUci(section) {
 		enabled: fw_bool(section.enabled, true),
 		snat_ip: section.snat_ip ?? null,
 		snat_port: section.snat_port ?? null,
+		...values.match_limit_from_uci(section),
 		match: {
 			src_zone: section.src ?? null,
 			device: section.device ?? null,
@@ -41,7 +42,7 @@ function fromUci(section) {
 }
 
 function toUci(json) {
-	let out = {};
+	let out = values.match_limit_to_uci(json);
 	if (json.name != null) out.name = json.name;
 	if (json.target != null) out.target = json.target;
 	out.enabled = (json.enabled != null) ? (json.enabled ? "1" : "0") : [];
@@ -69,6 +70,7 @@ function port_error(field, value, allow_invert, errs) {
 function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled" ]);
+	values.match_limit_errors(errs, json, conn, id, delta, partial);
 
 	let m = json.match ?? {};
 	if (type(m) != "object") {
@@ -179,6 +181,7 @@ return {
 		             description: "IPv4 address to rewrite the source to. Requires target SNAT. On the NPT target that only a read gives, the prefix that firewall4 maps match.src_ip to" },
 		snat_port: { type: ["string", "null"],
 		             description: "Port or port range to rewrite the source port to. Requires target SNAT" },
+		...values.match_limit_schema("NAT rule"),
 		match: {
 			type: "object",
 			properties: {

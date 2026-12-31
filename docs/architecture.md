@@ -718,7 +718,7 @@ differently per verb:
   `network/interfaces` drops `private_key` on a switch away from wireguard, the
   way a PUT does). Raw uci options outside the
   footprint (which `toUci` cannot emit) are never enumerated, so a PATCH that
-  touches one field leaves a hand-set or stock option like firewall `icmp_type`
+  touches one field leaves a hand-set option like firewall `set_helper`
   / unbound `dns64_prefix` untouched. This matches RFC 7396 merge-patch and
   avoids the silent data loss a naive delete-everything-absent would cause.
 

@@ -37,6 +37,7 @@ function fromUci(section) {
 		set_mark: section.set_mark ?? null,
 		set_xmark: section.set_xmark ?? null,
 		set_dscp: section.set_dscp ?? null,
+		...values.match_limit_from_uci(section),
 		match: {
 			src_zone: section.src ?? null,
 			dest_zone: section.dest ?? null,
@@ -45,6 +46,7 @@ function fromUci(section) {
 			src_port: values.as_word_list_or_null(section.src_port),
 			dest_port: values.as_word_list_or_null(section.dest_port),
 			proto: values.as_word_list_or_null(section.proto),
+			icmp_type: values.as_word_list_or_null(section.icmp_type),
 			family: values.fw_family(section.family) ?? "any",
 			mark: section.mark ?? null,
 			dscp: section.dscp ?? null,
@@ -54,7 +56,7 @@ function fromUci(section) {
 }
 
 function toUci(json) {
-	let out = {};
+	let out = values.match_limit_to_uci(json);
 	if (json.name != null) out.name = json.name;
 	if (json.target != null) out.target = json.target;
 	out.enabled = (json.enabled != null) ? (json.enabled ? "1" : "0") : [];
@@ -69,6 +71,7 @@ function toUci(json) {
 	if (type(m.src_port) == "array" && length(m.src_port) > 0) out.src_port = m.src_port;
 	if (type(m.dest_port) == "array" && length(m.dest_port) > 0) out.dest_port = m.dest_port;
 	if (type(m.proto) == "array" && length(m.proto) > 0) out.proto = m.proto;
+	if (type(m.icmp_type) == "array" && length(m.icmp_type) > 0) out.icmp_type = m.icmp_type;
 	if (m.family != null && m.family != "any") out.family = m.family;
 	if (m.mark != null) out.mark = m.mark;
 	if (m.dscp != null) out.dscp = m.dscp;
@@ -94,6 +97,37 @@ function range_error(field, value, max, errs) {
 	if (values.masked_value_exceeds(value, max))
 		push(errs, { field, code: "out_of_range",
 		             message: sprintf("%J exceeds the maximum of %d", value, max) });
+}
+
+const ICMP_PROTOS = { "icmp": true, "1": true, "icmpv6": true, "ipv6-icmp": true, "58": true };
+
+function check_icmp_type(m, protos, changed, errs) {
+	let types = as_list(m.icmp_type);
+	if (length(types) == 0) return;
+	let families = {}, refused = false;
+	for (let i = 0; i < length(types); i++) {
+		let f = values.fw_icmp_families(types[i]);
+		if (f == null && type(types[i]) == "string")
+			push(errs, { field: sprintf("match.icmp_type[%d]", i), code: "invalid_format",
+			             message: "must be an ICMP type name that firewall4 knows, or a type or type/code of 0-255: firewall4 skips the rule otherwise" });
+		refused ||= (f == null);
+		families = { ...families, ...(f ?? {}) };
+	}
+	if (refused || !changed) return;
+
+	let icmp = filter(map(protos, (p) => (type(p) == "string") ? lc(p) : null), (p) => ICMP_PROTOS[p]);
+	if (length(icmp) == 0) {
+		push(errs, { field: "match.icmp_type", code: "conflict",
+		             message: "needs the protocol icmp or icmpv6: firewall4 ignores the type on any other, so this rule would match the whole protocol instead" });
+		return;
+	}
+	// fw4 matches icmpv6 in IPv6 only, whatever the family says.
+	let v6_only = length(filter(icmp, (p) => p == "icmp" || p == "1")) == 0;
+	let family = v6_only ? "ipv6" : m.family;
+	if ((family == "ipv4" || family == "ipv6") && !families[family])
+		push(errs, { field: "match.icmp_type", code: "conflict",
+		             message: sprintf("holds no type of %s: firewall4 leaves out a type of the other family, so this rule would match all of %s instead",
+		                              family == "ipv4" ? "ICMP" : "ICMPv6", family == "ipv4" ? "ICMP" : "ICMPv6") });
 }
 
 function check_target_coupling(json, errs) {
@@ -131,6 +165,7 @@ function check_target_coupling(json, errs) {
 function validate(json, conn, id, delta, partial) {
 	let errs = [];
 	values.fw_refused_bools(errs, conn, id, delta, partial, [ "enabled" ]);
+	values.match_limit_errors(errs, json, conn, id, delta, partial);
 
 	// The request, not the stored section: LuCI stores a HELPER rule with its set_helper, and fw4 applies it.
 	if (!partial && (delta ?? json).target == "HELPER")
@@ -194,6 +229,9 @@ function validate(json, conn, id, delta, partial) {
 		push(errs, { field: "match.proto", code: "conflict",
 		             message: "firewall4 keeps a port match only on tcp or udp, so this rule would match the whole protocol instead" });
 
+	if (proto_ok)
+		check_icmp_type(m, protos, values.match_changed(conn, id, fromUci, m, [ "icmp_type", "proto", "family" ]), errs);
+
 	check_target_coupling(json, errs);
 	range_error("set_mark", json.set_mark, values.MARK_MAX, errs);
 	range_error("set_xmark", json.set_xmark, values.MARK_MAX, errs);
@@ -255,6 +293,7 @@ return {
 		             description: "Mark to XOR, as value or value/mask (decimal or 0x hex, 32-bit). Requires target MARK; mutually exclusive with set_mark" },
 		set_dscp: { type: ["string", "null"], pattern: DSCP_RE,
 		            description: "DSCP class to apply: a symbolic name (CS0-CS7, BE, LE, AF11-AF43, EF, case-insensitive) or a number 0-63. Requires target DSCP" },
+		...values.match_limit_schema("rule"),
 		match: {
 			type: "object",
 			description: "A target of NOTRACK requires `src_zone` here, a named zone other than `*`.",
@@ -267,6 +306,8 @@ return {
 				dest_port: { type: ["array", "null"], items: { type: "string", pattern: values.PORT_MATCH_RE } },
 				proto:     { type: ["array", "null"], items: { type: "string", pattern: values.PROTO_RE },
 				             description: "Match protocols by name or number, e.g. tcp, udp, gre, sctp, 47, or the wildcards all / any / tcpudp. Every protocol must be tcp or udp when a port is matched, because firewall4 keeps a port match only on those and would otherwise emit a rule matching the whole protocol. Defaults to tcpudp when unset" },
+				icmp_type: { type: ["array", "null"], items: { type: "string" },
+				             description: "Match ICMP types by the names of firewall4, such as echo-request, or by number, as type or type/code, such as 130/0. A type name that only ICMP or only ICMPv6 has matches in that family alone. `any` matches only the type 255, so leave the field out to match every type. Needs icmp or icmpv6 in `proto`, because firewall4 ignores it on any other protocol and would match the whole protocol instead. With a `family`, one type at least must exist in it, for the same reason" },
 				family:    { type: "string", enum: keys(VALID_FAMILIES), default: "any" },
 				mark:      { type: ["string", "null"], pattern: values.MARK_MATCH_RE,
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
