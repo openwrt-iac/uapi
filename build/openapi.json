@@ -26,7 +26,7 @@
 	"tags": [
 		{
 			"name": "Firewall / Zones",
-			"description": "Firewall zones (`config zone`): input/output/forward policies, network lists, masq/mtu_fix toggles."
+			"description": "Firewall zones (`config zone`): input/output/forward policies, network lists, masquerading and its source and destination limits, mtu_fix."
 		},
 		{
 			"name": "Firewall / Rules",
@@ -29420,6 +29420,42 @@
 						"default": false,
 						"description": "Enable IPv4 masquerading on this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
 					},
+					"masq6": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Enable IPv6 masquerading on this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"masq_src": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Masquerade only traffic from these sources: addresses, prefixes, address ranges or names of network interfaces, each negated with a leading '!'. An entry limits only the masquerading of its own address family, so with IPv6 prefixes alone `masq` still masquerades all IPv4 traffic. A network without an address of a family, such as one that is down, matches nothing, so fw4 masquerades nothing of that family when no other entry has one. firewall4 before 2026-12-29 masquerades all of it. fw4 skips the whole zone for an entry that it cannot resolve, so a write refuses one, and also the name of an interface that is disabled, or that neither the network config nor netifd has."
+					},
+					"masq_dest": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Masquerade only traffic to these destinations, in the forms and with the rules of `masq_src`."
+					},
+					"masq_allow_invalid": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Leave out the rule that drops forwarded traffic of the conntrack state invalid, which fw4 adds to a zone that masquerades. Asymmetric routes can need it. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
 					"mtu_fix": {
 						"type": [
 							"boolean",
@@ -29525,6 +29561,42 @@
 						"default": false,
 						"description": "Enable IPv4 masquerading on this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
 					},
+					"masq6": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Enable IPv6 masquerading on this zone. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
+					"masq_src": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Masquerade only traffic from these sources: addresses, prefixes, address ranges or names of network interfaces, each negated with a leading '!'. An entry limits only the masquerading of its own address family, so with IPv6 prefixes alone `masq` still masquerades all IPv4 traffic. A network without an address of a family, such as one that is down, matches nothing, so fw4 masquerades nothing of that family when no other entry has one. firewall4 before 2026-12-29 masquerades all of it. fw4 skips the whole zone for an entry that it cannot resolve, so a write refuses one, and also the name of an interface that is disabled, or that neither the network config nor netifd has."
+					},
+					"masq_dest": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						},
+						"description": "Masquerade only traffic to these destinations, in the forms and with the rules of `masq_src`."
+					},
+					"masq_allow_invalid": {
+						"type": [
+							"boolean",
+							"null"
+						],
+						"default": false,
+						"description": "Leave out the rule that drops forwarded traffic of the conntrack state invalid, which fw4 adds to a zone that masquerades. Asymmetric routes can need it. A stored list, or a value other than 1, on, true, yes, 0, off, false or no, reads null and is an error of the section, because fw4 then skips the section. A write of the field replaces such a value, and a null removes it."
+					},
 					"mtu_fix": {
 						"type": [
 							"boolean",
@@ -29611,6 +29683,36 @@
 						}
 					},
 					"masq": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"masq6": {
+						"type": [
+							"boolean",
+							"null"
+						]
+					},
+					"masq_src": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"masq_dest": {
+						"type": [
+							"array",
+							"null"
+						],
+						"items": {
+							"type": "string"
+						}
+					},
+					"masq_allow_invalid": {
 						"type": [
 							"boolean",
 							"null"

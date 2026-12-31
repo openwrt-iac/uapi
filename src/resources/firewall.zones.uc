@@ -5,6 +5,8 @@ let as_list_or_null = values.as_list_or_null;
 const POLICIES = [ "ACCEPT", "REJECT", "DROP" ];
 const VALID_FAMILIES = { "any": true, "ipv4": true, "ipv6": true };
 
+const BOOLS = [ "masq", "masq6", "masq_allow_invalid", "mtu_fix" ];
+
 function fromUci(section) {
 	let anonymous = !!section['.anonymous'];
 	return {
@@ -16,6 +18,10 @@ function fromUci(section) {
 		forward: values.fw_enum(section.forward, POLICIES),
 		network: as_list_or_null(section.network),
 		masq: fw_bool(section.masq, false),
+		masq6: fw_bool(section.masq6, false),
+		masq_src: values.as_word_list_or_null(section.masq_src),
+		masq_dest: values.as_word_list_or_null(section.masq_dest),
+		masq_allow_invalid: fw_bool(section.masq_allow_invalid, false),
 		mtu_fix: fw_bool(section.mtu_fix, false),
 		family: values.fw_family(section.family) ?? "any",
 		runtime: {},
@@ -29,17 +35,48 @@ function toUci(json) {
 	if (json.output_policy != null) out.output = json.output_policy;
 	if (json.forward != null) out.forward = json.forward;
 	if (type(json.network) == "array" && length(json.network) > 0) out.network = json.network;
-	out.masq = (json.masq != null) ? (json.masq ? "1" : "0") : [];
-	out.mtu_fix = (json.mtu_fix != null) ? (json.mtu_fix ? "1" : "0") : [];
+	for (let opt in BOOLS)
+		out[opt] = (json[opt] != null) ? (json[opt] ? "1" : "0") : [];
+	if (type(json.masq_src) == "array" && length(json.masq_src) > 0) out.masq_src = json.masq_src;
+	if (type(json.masq_dest) == "array" && length(json.masq_dest) > 0) out.masq_dest = json.masq_dest;
 	if (json.family != null && json.family != "any") out.family = json.family;
 	return out;
+}
+
+// fw4 resolves a bare word against the interfaces that netifd reports, and skips the zone when none has
+// the name, where a rule only loses itself. An interface of the config that netifd does not have yet
+// passes, and so does one that only netifd has, such as wan_6. netifd never creates a disabled one, and
+// it can still list one that a write has just disabled.
+function is_network(conn, name) {
+	if (conn == null) return true;
+	let stored = conn.uci_get("network", name);
+	if (stored?.['.type'] == "interface") return !values.platform_bool(stored.disabled, false);
+	let dump;
+	try { dump = conn.call("network.interface", "dump", {}); }
+	catch (e) { return true; }
+	return type(dump?.interface) != "array" || length(filter(dump.interface, (i) => i.interface == name)) > 0;
 }
 
 function validate(json, conn, id, delta, partial) {
 	let errs = [];
 
 	values.require_present(errs, json, "name");
-	values.fw_refused_bools(errs, conn, id, delta, partial, [ "masq", "mtu_fix" ]);
+	values.fw_refused_bools(errs, conn, id, delta, partial, BOOLS);
+
+	for (let key in [ "masq_src", "masq_dest" ]) {
+		let nets = values.as_list(json[key]);
+		for (let i = 0; i < length(nets); i++) {
+			if (type(nets[i]) != "string") continue;
+			let field = sprintf("%s[%d]", key, i);
+			let v = replace(nets[i], /^[ \t]*![ \t]*/, "!");
+			let a = values.address_problem(v);
+			if (a != null)
+				push(errs, { field, code: a.code, message: a.message + ": fw4 skips the whole zone otherwise" });
+			else if (!match(v, /[.:]/) && !is_network(conn, replace(v, "!", "")))
+				push(errs, { field, code: "conflict",
+				             message: "names no network interface that is enabled, so fw4 would skip the whole zone" });
+		}
+	}
 
 	return errs;
 }
@@ -67,6 +104,14 @@ return {
 		network: { type: ["array", "null"], items: { type: "string" } },
 		masq:    { "x-uapi-read-nullable": true, type: "boolean", default: false,
 		           description: "Enable IPv4 masquerading on this zone. " + values.FW_BOOL_REFUSED },
+		masq6:   { "x-uapi-read-nullable": true, type: "boolean", default: false,
+		           description: "Enable IPv6 masquerading on this zone. " + values.FW_BOOL_REFUSED },
+		masq_src:  { type: ["array", "null"], items: { type: "string" },
+		             description: "Masquerade only traffic from these sources: addresses, prefixes, address ranges or names of network interfaces, each negated with a leading '!'. An entry limits only the masquerading of its own address family, so with IPv6 prefixes alone `masq` still masquerades all IPv4 traffic. A network without an address of a family, such as one that is down, matches nothing, so fw4 masquerades nothing of that family when no other entry has one. firewall4 before 2026-12-29 masquerades all of it. fw4 skips the whole zone for an entry that it cannot resolve, so a write refuses one, and also the name of an interface that is disabled, or that neither the network config nor netifd has." },
+		masq_dest: { type: ["array", "null"], items: { type: "string" },
+		             description: "Masquerade only traffic to these destinations, in the forms and with the rules of `masq_src`." },
+		masq_allow_invalid: { "x-uapi-read-nullable": true, type: "boolean", default: false,
+		                      description: "Leave out the rule that drops forwarded traffic of the conntrack state invalid, which fw4 adds to a zone that masquerades. Asymmetric routes can need it. " + values.FW_BOOL_REFUSED },
 		mtu_fix: { "x-uapi-read-nullable": true, type: "boolean", default: false,
 		           description: "Clamp MSS to PMTU for traffic in this zone. " + values.FW_BOOL_REFUSED },
 	},

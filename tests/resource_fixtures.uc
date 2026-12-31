@@ -53,7 +53,7 @@ const CASES = [
 	{
 		file: "firewall.zones.uc", id: "z1", pkg: "firewall",
 		modify: { key: "input", value: "REJECT" },
-		section: { family: 'ipv4', masq: '1', mtu_fix: '1', '.type': 'zone', name: 'probez', input: 'DROP', output: 'DROP', forward: 'DROP' },
+		section: { family: 'ipv4', masq: '1', masq6: '1', masq_allow_invalid: '1', masq_src: ['lan', '!10.0.0.0/8'], masq_dest: ['192.0.2.0/24'], mtu_fix: '1', '.type': 'zone', name: 'probez', input: 'DROP', output: 'DROP', forward: 'DROP' },
 	},
 	{
 		file: "firewall.rules.uc", id: "r1", pkg: "firewall",

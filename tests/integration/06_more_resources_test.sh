@@ -19,6 +19,18 @@ echo "$zone" | tail -1 | grep -q '^200$' || fail "zone POST expected 200"
 zid=$(echo "$zone" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
 [ -n "$zid" ] || fail "zone POST missing id"
 
+echo "--- masq_src and masq_dest limit the masquerading, and an entry that fw4 cannot resolve is refused ---"
+masq=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/zones/$zid" -d '{
+	"masq": true, "masq_src": ["10.99.0.0/16", "!10.99.1.0/24"], "masq_dest": ["!192.0.2.0/24"]
+}')
+echo "$masq" | tail -1 | grep -q '^200$' || fail "zone PATCH with masq_src expected 200: $masq"
+assert_fw4_emits "!fw4: Masquerade IPv4 uapi_test traffic" "ip saddr 10.99.0.0/16 ip saddr != 10.99.1.0/24 ip daddr != 192.0.2.0/24 masquerade"
+assert_fw4_loads
+badmasq=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/zones/$zid" -d '{"masq_src": ["uapi_nosuch"]}')
+echo "$badmasq" | tail -1 | grep -q '^422$' || fail "masq_src with an unknown network expected 422: $badmasq"
+unmasq=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/zones/$zid" -d '{"masq": false, "masq_src": null, "masq_dest": null}')
+echo "$unmasq" | tail -1 | grep -q '^200$' || fail "zone PATCH that clears masq_src expected 200: $unmasq"
+
 echo "--- POST /firewall/redirects against the new zone ---"
 redirect=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/redirects" -d '{
 	"target": "DNAT",

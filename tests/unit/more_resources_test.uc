@@ -320,6 +320,8 @@ t.describe('firewall section bools that fw4 refuses', () => {
 	const CASES = [
 		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'masq', false, { family: 'ipv4' } ],
 		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'mtu_fix', false, { family: 'ipv4' } ],
+		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'masq6', false, { family: 'ipv4' } ],
+		[ 'zones', 'FirewallZones', { '.type': 'zone', name: 'guest' }, 'masq_allow_invalid', false, { family: 'ipv4' } ],
 		[ 'forwardings', 'FirewallForwardings', { '.type': 'forwarding', src: 'lan', dest: 'lan' }, 'enabled', true, { family: 'ipv4' } ],
 		[ 'rules', 'FirewallRules', { '.type': 'rule', target: 'ACCEPT' }, 'enabled', true, { name: 'x' } ],
 		[ 'nat', 'FirewallNat', { '.type': 'nat', target: 'MASQUERADE' }, 'enabled', true, { name: 'x' } ],
@@ -400,6 +402,56 @@ t.describe('firewall section bools that fw4 refuses', () => {
 				t.assert_equal(stored(c, opt), v, label);
 			}
 		});
+	});
+});
+
+t.describe('firewall.zones masq_src and masq_dest', () => {
+	let ctx = { request_id: "01hx0000000000000000000000" };
+	let zh = handler.make(zones, { tx: { acquire: () => ({}), release: () => null,
+	                                     reload: () => null, check_services: () => null } });
+	let box = (s, ubus_responses) => ubus.stub({
+		uci: { network: { lan: { '.type': 'interface', '.anonymous': false, proto: 'static' },
+		                  on: { '.type': 'interface', '.anonymous': false, disabled: '0' },
+		                  off: { '.type': 'interface', '.anonymous': false, disabled: '1' },
+		                  gone: { '.type': 'interface', '.anonymous': false, disabled: 'true' } },
+		       firewall: { z: { '.type': 'zone', '.anonymous': false, name: 'wan', masq: '1', ...s } } },
+		ubus: ubus_responses ?? { "network.interface dump": { interface: [ { interface: 'wan_6' }, { interface: 'gone' } ] } } });
+	let stored = (c) => c._state.uci.firewall.z;
+
+	t.it('reads an option and a list, and writes, clears and drops them', () => {
+		for (let f in [ 'masq_src', 'masq_dest' ]) {
+			let c = box({ [f]: '10.0.0.0/8 !lan' });
+			let read = zh.get_one(c, ctx, 'z').body;
+			t.assert_deep_equal(read[f], [ '10.0.0.0/8', '!lan' ]);
+			delete read.runtime;
+			t.assert_equal(zh.replace(c, ctx, 'z', { ...read, [f]: [ '!10.1.0.0/16', 'fd00::/8' ] }).status, 200);
+			t.assert_deep_equal(stored(c)[f], [ '!10.1.0.0/16', 'fd00::/8' ]);
+			t.assert_equal(zh.patch(c, ctx, 'z', { [f]: null }).status, 200);
+			t.assert_equal(stored(c)[f], null);
+			c = box({ [f]: [ 'lan' ] });
+			t.assert_equal(zh.replace(c, ctx, 'z', { name: 'wan' }).status, 200);
+			t.assert_equal(stored(c)[f], null);
+			t.assert_equal(zh.get_one(c, ctx, 'z').body[f], null);
+		}
+	});
+
+	t.it('refuses an entry for which fw4 skips the zone, stored or sent', () => {
+		for (let f in [ 'masq_src', 'masq_dest' ]) {
+			for (let v in [ '', '!', '10.0.0.0/33', 'router.example.com', '10.0.0.9-10.0.0.1' ]) {
+				let r = zh.patch(box({}), ctx, 'z', { [f]: [ 'lan', v ] });
+				t.assert_equal(r.status, 422, v);
+				t.assert_equal(r.body.errors[0].field, f + "[1]", v);
+			}
+			t.assert_equal(zh.patch(box({ [f]: [ '10.0.0.0/33' ] }), ctx, 'z', { mtu_fix: true }).status, 422);
+		}
+	});
+
+	t.it('refuses a name that neither the network config nor netifd has, and a disabled interface', () => {
+		let status = (v, u) => zh.patch(box({}, u), ctx, 'z', { masq_src: [ v ] }).status;
+		for (let v in [ 'lan', '! lan', 'on', 'wan_6', '!wan_6' ]) t.assert_equal(status(v), 200, v);
+		for (let v in [ 'lna', '!lna', 'off', '!off', 'gone' ]) t.assert_equal(status(v), 422, v);
+		t.assert_equal(status('lna', {}), 200);
+		t.assert_equal(status('lna', { "network.interface dump": { _error: "no netifd" } }), 200);
 	});
 });
 
