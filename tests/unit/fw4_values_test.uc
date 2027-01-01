@@ -36,5 +36,25 @@ t.describe('values: the parsers of fw4', () => {
 		[ [ "256" ], null ],
 		[ [ "Echo-Request" ], null ],
 	]);
+	table("fw_set_fields", values.fw_set_fields, [
+		[ [ "src_ip dst_PORT" ], [ "src_ip", "dst_port" ] ], [ [ [ "n", "dest_m" ] ], [ "net", "dest_mac" ] ],
+		[ [ [ "ip", "set" ] ], null ], [ [ null ], null ],
+	]);
+	table("fw_enum_family", values.fw_enum_family, [
+		[ [ "inet" ], "ipv4" ], [ [ "IPv6" ], "ipv6" ], [ [ "*" ], "any" ], [ [ "foo" ], null ], [ [ null ], null ],
+	]);
+	table("fw_int", values.fw_int, [ [ [ "0x10" ], 16 ], [ [ "2.9" ], 2 ], [ [ "x" ], null ], [ [ null ], null ] ]);
 	table("string_or_null", values.string_or_null, [ [ [ "a" ], "a" ], [ [ [ "a" ] ], null ] ]);
+	table("fw_int", values.fw_int, [
+		[ [ "0x10" ], 16 ], [ [ "1.5" ], 1 ], [ [ "-1" ], -1 ], [ [ "x" ], null ], [ [ [ "1" ] ], null ],
+	]);
+	table("fw_enum_family", values.fw_enum_family, [
+		[ [ "inet6" ], "ipv6" ], [ [ "4" ], "ipv4" ], [ [ "*" ], "any" ], [ [ "ipx" ], null ],
+	]);
+	table("fw_set_fields", values.fw_set_fields, [
+		[ [ "NET dst_p" ], [ "net", "dst_port" ] ],
+		[ [ [ "src_ip", "mac" ] ], [ "src_ip", "mac" ] ],
+		[ [ "ip set" ], null ],
+		[ [ "SRC_ip" ], null ],
+	]);
 });

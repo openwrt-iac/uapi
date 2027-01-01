@@ -46,6 +46,7 @@ function fromUci(section) {
 			proto: values.as_word_list_or_null(section.proto),
 			family: values.fw_family(section.family) ?? "any",
 			mark: section.mark ?? null,
+			ipset: values.as_list_or_null(section.ipset),
 			...values.schedule_from_uci(section),
 		},
 		reflection: fw_bool(section.reflection, null),
@@ -64,6 +65,8 @@ function toUci(json) {
 	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
 	out = { ...out, ...values.schedule_to_uci(m) };
+	// One option for one set, as LuCI writes it.
+	if (type(m.ipset) == "array" && length(m.ipset) > 0) out.ipset = (length(m.ipset) == 1) ? m.ipset[0] : m.ipset;
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
 	for (let key in SCALAR_MATCH_KEYS) {
@@ -93,6 +96,7 @@ function validate(json, conn, id, delta, partial) {
 		return errs;
 	}
 	values.schedule_errors(errs, json, conn, id, delta, partial);
+	values.setmatch_errors(errs, json, conn, id, fromUci);
 
 	values.require_present(errs, m, "src_zone", "match.src_zone");
 
@@ -239,6 +243,7 @@ return {
 				family:    { type: "string", enum: keys(VALID_FAMILIES), default: "any" },
 				mark:      { type: ["string", "null"], pattern: values.MARK_MATCH_RE,
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
+				ipset:     values.SETMATCH_SCHEMA,
 				...values.schedule_schema(),
 			},
 		},

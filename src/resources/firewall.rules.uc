@@ -52,6 +52,7 @@ function fromUci(section) {
 			family: values.fw_family(section.family) ?? "any",
 			mark: section.mark ?? null,
 			dscp: section.dscp ?? null,
+			ipset: values.as_list_or_null(section.ipset),
 			...values.schedule_from_uci(section),
 		},
 		runtime: {},
@@ -70,6 +71,8 @@ function toUci(json) {
 	out.log_limit = is_set(json.log_limit) ? json.log_limit : [];
 	let m = json.match ?? {};
 	out = { ...out, ...values.schedule_to_uci(m) };
+	// One option for one set, as LuCI writes it.
+	if (type(m.ipset) == "array" && length(m.ipset) > 0) out.ipset = (length(m.ipset) == 1) ? m.ipset[0] : m.ipset;
 	if (is_set(m.src_zone)) out.src = m.src_zone;
 	if (is_set(m.dest_zone)) out.dest = m.dest_zone;
 	if (type(m.src_ip) == "array" && length(m.src_ip) > 0) out.src_ip = m.src_ip;
@@ -135,13 +138,15 @@ function zone_family(conn, names) {
 	return found;
 }
 
-// The families in which fw4 renders the rule for the protocol icmp or icmpv6. The rule, its addresses
-// or a zone can give one. fw4 skips icmpv6 when the addresses or a zone give IPv4. Without one, it
+// The families in which fw4 renders the rule for the protocol icmp or icmpv6. The rule, its addresses,
+// a zone or a set can give one. fw4 skips icmpv6 when one of the others gives IPv4. Without one, it
 // renders icmp in each family that a type, an address or the DSCP match gives, and in both when uci
 // holds the family `any`.
 function icmp_rule_families(m, types, conn, v6_proto, holds_any) {
 	let src = address_families(m.src_ip), dest = address_families(m.dest_ip);
-	let given = one_family(src) ?? one_family(dest) ?? zone_family(conn, [ m.src_zone, m.dest_zone ]);
+	let sets = values.setmatch_scope(conn, m.ipset);
+	if (sets.ports) return [];
+	let given = one_family(src) ?? one_family(dest) ?? zone_family(conn, [ m.src_zone, m.dest_zone ]) ?? sets.family;
 	if (v6_proto) return (given == "ipv4") ? [] : [ "ipv6" ];
 	let family = (m.family == "ipv4" || m.family == "ipv6") ? m.family : given;
 	if (family != null) return [ family ];
@@ -176,6 +181,17 @@ function check_icmp_type(m, protos, changed, conn, holds_any, errs) {
 			push(errs, { field: "match.icmp_type", code: "conflict",
 			             message: sprintf("holds no type of %s, which the protocols, the family, the addresses or the DSCP of this rule include: firewall4 leaves out a type of the other family, so this rule would match all of %s there. Add a type of it, or limit the rule to the other family",
 			                              ICMP_LABELS[f], ICMP_LABELS[f]) });
+}
+
+// A later change of a zone or a set can take the family of the types away, and no write of the rule
+// judges that.
+function sweep_errors(section, conn) {
+	let json = fromUci(section), errs = [];
+	let protos = as_list(json.match.proto);
+	// Any other protocol matches as the rule says, with the stored types or without them.
+	if (!length(filter(protos, (p) => type(p) == "string" && ICMP_PROTOS[lc(p)]))) return errs;
+	check_icmp_type(json.match, protos, true, conn, values.fw_family(section.family) == "any", errs);
+	return map(filter(errs, (e) => e.code == "conflict"), (e) => ({ ...e, live: json.enabled !== false }));
 }
 
 function check_target_coupling(json, errs) {
@@ -233,6 +249,7 @@ function validate(json, conn, id, delta, partial) {
 		return errs;
 	}
 	values.schedule_errors(errs, json, conn, id, delta, partial);
+	values.setmatch_errors(errs, json, conn, id, fromUci);
 
 	if (ZONE_REQUIRED_TARGETS[json.target] && !(is_set(m.src_zone) && !WILDCARD_ZONES[m.src_zone])) {
 		push(errs, { field: "match.src_zone", code: "required",
@@ -285,7 +302,7 @@ function validate(json, conn, id, delta, partial) {
 		let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
 		let enables = json.enabled !== false && fw_bool(stored?.enabled, true) === false;
 		let changed = enables || values.match_changed(conn, id, fromUci, m,
-			[ "icmp_type", "proto", "family", "src_ip", "dest_ip", "dscp", "src_zone", "dest_zone" ]);
+			[ "icmp_type", "proto", "family", "src_ip", "dest_ip", "dscp", "ipset", "src_zone", "dest_zone" ]);
 		// A PUT removes a stored `any`, and a PATCH keeps it.
 		let holds_any = partial && m.family == "any" && values.fw_family(stored?.family) == "any";
 		check_icmp_type(m, protos, changed, conn, holds_any, errs);
@@ -323,6 +340,7 @@ return {
 	fromUci: fromUci,
 	toUci: toUci,
 	validate: validate,
+	sweep_errors: sweep_errors,
 	openapi_singular: "firewall rule",
 	// `match` was genuinely required while every rule needed a source zone.
 	// Relaxing src_zone to NOTRACK-only made a match-less rule valid (it lands
@@ -374,6 +392,7 @@ return {
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },
 				dscp:      { type: ["string", "null"], pattern: DSCP_MATCH_RE,
 				             description: "Match DSCP class or value, optionally negated with a leading '!'" },
+				ipset:     values.SETMATCH_SCHEMA,
 				...values.schedule_schema(),
 			},
 		},

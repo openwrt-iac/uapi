@@ -124,6 +124,12 @@ t.describe('raw.get_one, normalization and per-type scope', () => {
 		// reading is fine; the rule blocks writes only
 	});
 
+	t.it('takes the scope firewall:ipsets for an ipset section', () => {
+		let conn = bus.stub({ uci: { firewall: { s: { '.type': 'ipset', '.anonymous': false, name: 'blocked' } } } });
+		t.assert_equal(raw.get_one(conn, ctx(), [ "raw:rw", "firewall:ipsets:ro" ], "firewall", "s").status, 200);
+		t.assert_equal(raw.get_one(conn, ctx(), [ "raw:rw", "firewall:rules:ro" ], "firewall", "s").status, 403);
+	});
+
 	t.it('denies read when domain scope forbids the inferred path', () => {
 		let r = raw.get_one(with_data(), ctx(),
 		                    ["raw:rw", "firewall:zones:rw"],
@@ -405,6 +411,31 @@ t.describe('raw does not disclose token credential material', () => {
 	// replace body, and replace deletes what the body omits, so a plain read-modify-write
 	// would destroy the credential. The carry-forward that prevents it is verified on
 	// hardware instead, in the PR that added it.
+});
+
+// fw4 and nft quote the lines of the loadfile of a set in what they print.
+t.describe('a raw firewall write whose reload fails', () => {
+	let fs = require('fs'), real = require('transaction');
+	const INIT = "/tmp/uapi-test-raw-firewall";
+	global.modules.transaction = { ...real, transaction: (conn, p) => real.transaction(conn, { ...p,
+		acquire: () => ({}), release: () => null, check_services: () => null }) };
+	let raw2 = loadfile('src/raw.uc')();
+	global.modules.transaction = real;
+
+	t.it('returns the output of the init script only without a loadfile', () => {
+		fs.writefile(INIT, "#!/bin/sh\necho SECRET\nexit 1\n");
+		fs.chmod(INIT, 0755);
+		let saved = global.system;
+		global.system = (cmd) => saved(replace(cmd, "/etc/init.d/firewall", INIT));
+		for (let body in [ { loadfile: "/etc/shadow" }, { comment: "c" } ]) {
+			let conn = bus.stub({ uci: { firewall: { s: { '.type': 'ipset', '.anonymous': false, name: 's', match: [ 'ip' ] } } } });
+			let r = raw2.patch(conn, ctx(), [ "*:rw" ], "firewall", "s", body);
+			t.assert_equal(r.status, 500);
+			t.assert_equal(index(r.body.reload_error, "SECRET") < 0, body.loadfile != null, r.body.reload_error);
+		}
+		global.system = saved;
+		fs.unlink(INIT);
+	});
 });
 
 // odhcpd and unbound read dhcp too, and their procd triggers do not fire for a commit through

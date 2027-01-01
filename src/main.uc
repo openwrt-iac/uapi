@@ -27,7 +27,7 @@ let values = require("values");
 // /schema endpoint needs the raw resource modules; handler.make hides them.
 const RESOURCE_SOURCES = {};
 
-// The module filename is the key with `:` swapped for `.`, for all 44 resources.
+// The module filename is the key with `:` swapped for `.`, for all 45 resources.
 // Passing it separately meant writing the key twice per entry and left room for the
 // two to disagree.
 function load_resource(key) {
@@ -43,6 +43,7 @@ const RESOURCES = {
 	"firewall:redirects":    handler.make(load_resource("firewall:redirects")),
 	"firewall:nat":          handler.make(load_resource("firewall:nat")),
 	"firewall:forwardings":  handler.make(load_resource("firewall:forwardings")),
+	"firewall:ipsets":       handler.make(load_resource("firewall:ipsets")),
 	"network:interfaces":    handler.make(load_resource("network:interfaces")),
 	"network:devices":       handler.make(load_resource("network:devices")),
 	"network:routes":        handler.make(load_resource("network:routes")),

@@ -107,6 +107,11 @@ it. `recent_errors` of `/uapi/diagnostics` and the `uapi-reload-failure` syslog
 line keep the text that uapi writes before it, here `network exited with code
 1`, and do the same for `restore_error` and the message of `recover_failed`.
 
+While an ipset of the firewall can have a `loadfile`, the envelope has no output
+either, for any init script. firewall4 reads that file as root, and its output
+quotes the file. `reload_error` and `restore_error` then hold a fixed sentence,
+which names the command to run on the router. `docs/security.md` has the rule.
+
 When a command that uapi runs fails, today `apk add` or `apk del`, the
 `internal_error` carries its output in `command_output`, and the message keeps
 only the text of uapi, such as `apk add failed (exit 1)`. Neither syslog nor

@@ -77,6 +77,27 @@ badport=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/rules"
 echo "$badport" | tail -1 | grep -q '^422$' || fail "port on a non-tcp/udp proto expected 422"
 echo "$badport" | grep -q '"field": "match.proto"' || fail "422 should name match.proto"
 
+echo "--- an ipset reaches the ruleset with its entries, and a rule matches it ---"
+set=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/ipsets" -d '{
+	"name": "uapi_test_set", "match": ["src_net"], "entry": ["198.51.100.0/24", "203.0.113.9"], "counters": true
+}')
+echo "$set" | tail -1 | grep -q '^200$' || fail "ipset POST expected 200: $set"
+sid=$(echo "$set" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
+setrule=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/rules" -d '{
+	"name": "uapi_test_setrule", "target": "DROP", "match": {"src_zone": "uapi_test", "proto": ["all"], "ipset": ["uapi_test_set"]}
+}')
+echo "$setrule" | tail -1 | grep -q '^200$' || fail "rule with an ipset expected 200: $setrule"
+srid=$(echo "$setrule" | grep -oE '"id": "[^"]+"' | head -1 | sed 's/^"id": "//; s/"$//')
+assert_fw4_emits "!fw4: uapi_test_setrule" "ip saddr @uapi_test_set"
+assert_fw4_loads
+assert_fw4_emits "198.51.100.0/24"
+badset=$(call -X PATCH -H 'Content-Type: application/json' "$URL/firewall/rules/$srid" -d '{"match": {"ipset": ["uapi_nosuch"]}}')
+echo "$badset" | tail -1 | grep -q '^422$' || fail "unknown ipset expected 422: $badset"
+call -X DELETE "$URL/firewall/rules/$srid" | tail -1 | grep -q '^204$' || fail "ipset rule DELETE failed"
+call -X DELETE "$URL/firewall/ipsets/$sid" | tail -1 | grep -q '^204$' || fail "ipset DELETE failed"
+assert_fw4_omits "uapi_test_set"
+assert_fw4_loads
+
 echo "--- POST /firewall/nat ---"
 natrule=$(call -X POST -H 'Content-Type: application/json' "$URL/firewall/nat" -d '{
 	"name": "uapi_test_masq", "target": "MASQUERADE",

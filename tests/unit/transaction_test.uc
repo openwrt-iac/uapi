@@ -580,7 +580,7 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 	function write(batch, services, budget_ms, extra) {
 		let conn = ubus.stub({ uci: { fw: { r1: { '.type': 'rule', target: 'ACCEPT' } } } });
 		// The budget is the one that the transaction hands each reload, with a shorter time.
-		let reload = (s, budget) => { budget.ms = budget_ms ?? 300; return tx.default_reload(s, budget, dir); };
+		let reload = (s, budget) => { budget.ms = budget_ms ?? 300; return tx.default_reload(s, budget, dir, null, conn); };
 		let p = { check_services: noop_check, reload, ...(extra ?? {}) };
 		let start = clock(true);
 		let r = batch
@@ -669,7 +669,7 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 	// A daemon that a script starts held the files of every other reload of the request.
 	t.it('gives each script its own output file and no other', () => {
 		scripts([ "ok" ]);
-		t.assert_equal(tx.default_reload([ "a", "fds" ], { ms: 2000 }, dir), cmd_output.append("fds exited with code 1", "2"));
+		t.assert_equal(tx.default_reload([ "a", "fds" ], { ms: 2000 }, dir, null, ubus.stub({})), cmd_output.append("fds exited with code 1", "2"));
 	});
 
 	// A shell that cannot fork the reloads exits 2, and uapi waited out the time for them.
@@ -677,13 +677,13 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 		scripts([ "ok" ]);
 		let saved = { system: global.system, mkstemp: fs.mkstemp };
 		global.system = () => 2;
-		let shell = tx.default_reload([ "firewall" ], { ms: 300 }, dir);
+		let shell = tx.default_reload([ "firewall" ], { ms: 300 }, dir, null, ubus.stub({}));
 		global.system = saved.system;
 		fs.mkstemp = function(t) {
 			let f = saved.mkstemp(t);
 			return { write: () => 0, flush: () => true, seek: (o) => f.seek(o), fileno: () => f.fileno(), close: () => f.close() };
 		};
-		let full = tx.default_reload([ "firewall" ], { ms: 300 }, dir);
+		let full = tx.default_reload([ "firewall" ], { ms: 300 }, dir, null, ubus.stub({}));
 		fs.mkstemp = saved.mkstemp;
 		t.assert_deep_equal([ shell, full ], [ "could not start the reload of firewall: the shell exited with code 2",
 		                                       "could not start the reload of firewall: cannot reserve a file for its exit codes" ]);
@@ -691,7 +691,103 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 
 	t.it('keeps the output and the exit code of a reload that fails', () => {
 		scripts([ "fail" ]);
-		t.assert_equal(tx.default_reload([ "firewall" ], { ms: 300 }, dir), cmd_output.append("firewall exited with code 3", "firewall: bad rule"));
+		t.assert_equal(tx.default_reload([ "firewall" ], { ms: 300 }, dir, null, ubus.stub({})), cmd_output.append("firewall exited with code 3", "firewall: bad rule"));
+	});
+
+	// The first line is what fw4 prints for a line with a NUL byte, where its warn() stops, and the
+	// second is how nft quotes an element.
+	const LEAKS = "printf \"[!] Section x: Skipping invalid entry 'root:SECRET\\0\\n\"\n"
+		+ "echo \"/dev/stdin:9:3-12: Error: conflicting intervals specified: SECRET\"\nexit 1\n";
+	const WITHHELD = (svc) => sprintf("%s exited with code 1: its output is withheld, because an ipset of the firewall can have a loadfile: "
+	                                  + "run /etc/init.d/%s reload on the router to read it", svc, svc);
+	const NAMED = { '.type': 'ipset', name: 'x', loadfile: '/etc/shadow' };
+	function leaking() {
+		scripts([ "ok" ]);
+		for (let svc in [ "firewall", "miniupnpd" ]) {
+			fs.writefile(dir + "/" + svc, "#!/bin/sh\n" + LEAKS);
+			fs.chmod(dir + "/" + svc, 0755);
+		}
+	}
+	function printed(conn, svc) {
+		leaking();
+		return cmd_output.for_writer(tx.default_reload([ svc ?? "firewall" ], { ms: 2000 }, dir, null, conn));
+	}
+	// The reload that the transactions run by default, on the scripts of this test.
+	function real_init(fn) {
+		let saved = global.system;
+		global.system = (cmd) => saved(replace(cmd, "/etc/init.d/", dir + "/"));
+		let r = fn();
+		global.system = saved;
+		return r;
+	}
+
+	t.it('withholds the output of every init script while a set of the firewall can name a loadfile', () => {
+		let set = (s) => ubus.stub({ uci: { firewall: { x: { ...NAMED, ...s } } } });
+		let odd = ubus.stub({}), unread = ubus.stub({}), none = ubus.stub({ missing_packages: [ "firewall" ] });
+		odd.uci_export = () => "config ipset\n\toption 'load'\"fi\"\\l\\\ne '/etc/shadow'\n";
+		unread.uci_export = none.uci_export = () => null;
+		let declares = (object, method, r) => ubus.stub({ ubus: { [object + " " + method]: r } });
+		let rule = { firewall: [ { type: "ipset", name: "x", loadfile: "/etc/shadow" } ] };
+		let cases = {
+			uci: set({}), list: set({ loadfile: [ "/etc/shadow" ] }), quoted: odd, unread,
+			service: declares("service", "get_data", { banner: rule }),
+			instance: declares("service", "get_data", { banner: { instance1: rule } }),
+			interface: declares("network.interface", "dump", { interface: [ { interface: "vpn", data: rule } ] }),
+			"no procd": declares("service", "get_data", { _error: "timed out" }),
+			"no netifd": declares("network.interface", "dump", { _error: "timed out" }),
+			"no conn": null,
+		};
+		for (let label, conn in cases)
+			for (let svc in [ "firewall", "miniupnpd" ]) t.assert_equal(printed(conn, svc), WITHHELD(svc), label);
+		for (let conn in [ ubus.stub({}), none, ubus.stub({ uci: { firewall: { x: { '.type': 'ipset', name: 'x', entry: [ '192.0.2.1' ] } } } }) ])
+			t.assert_match(printed(conn), /^firewall exited with code 1: \[!\] .*SECRET/);
+	});
+
+	t.it('withholds it for a loadfile that only an uncommitted change names', () => {
+		system("mkdir -p /tmp/.uci");
+		let stored = fs.readfile("/tmp/.uci/firewall");
+		fs.writefile("/tmp/.uci/firewall", "firewall.x.loadfile='/etc/shadow'\n");
+		let out = printed(ubus.stub({}));
+		if (stored == null) fs.unlink("/tmp/.uci/firewall");
+		else fs.writefile("/tmp/.uci/firewall", stored);
+		t.assert_equal(out, WITHHELD("firewall"));
+	});
+
+	t.it('withholds it when another writer adds or removes the loadfile during the reload', () => {
+		for (let first in [ true, false ]) {
+			let conn = ubus.stub({}), reads = 0;
+			conn.uci_export = () => (reads++ == 0) == first ? "option loadfile '/etc/shadow'" : "";
+			t.assert_equal(printed(conn), WITHHELD("firewall"), "" + first);
+		}
+	});
+
+	// Each reload counts for the config that it runs with: a write that adds the loadfile runs the first
+	// one with it, and a write that removes it runs the restore with it.
+	t.it('a write that adds or removes the loadfile withholds the output of the reload that reads it', () => {
+		for (let batch in [ false, true ]) for (let adds in [ true, false ]) {
+			let label = sprintf("batch %J, adds %J", batch, adds);
+			let set = { ...NAMED };
+			if (adds) delete set.loadfile;
+			let conn = ubus.stub({ uci: { firewall: { x: set } } });
+			let change = (c) => {
+				if (adds) c.uci_set("firewall", "x", "loadfile", "/etc/shadow");
+				else c.uci_delete("firewall", "x", "loadfile");
+				return { ok: true, body: {} };
+			};
+			leaking();
+			let r = real_init(() => batch
+				? tx.multi_transaction(conn, { packages: [ "firewall" ], reload_services: { firewall: [ "firewall" ] }, check_services: noop_check,
+				                               lock_path: "/tmp/uapi-test-bound-global.lock", pkg_lock_prefix: "/tmp/uapi-test-bound-pkg.", fn: change })
+				: tx.transaction(conn, { package: "firewall", reload_services: [ "firewall" ], check_services: noop_check,
+				                         acquire: () => ({}), release: () => null, fn: change }));
+			for (let f in [ "/tmp/uapi-test-bound-global.lock", "/tmp/uapi-test-bound-pkg.firewall.lock" ]) fs.unlink(f);
+			t.assert_equal(r.kind, "reload_failed_unrecovered", label);
+			let with_file = cmd_output.for_writer(adds ? r.reload_error : r.restore_error);
+			let without = cmd_output.for_writer(adds ? r.restore_error : r.reload_error);
+			t.assert_match(with_file, /its output is withheld/, label);
+			t.assert_true(index(with_file, "SECRET") < 0, label);
+			t.assert_match(without, /SECRET/, label);
+		}
 	});
 
 	t.it('keeps the last whole lines of the output of a reload that fails', () => {
@@ -699,7 +795,7 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 		fs.writefile(dir + "/loud", "#!/bin/sh\ni=0\nwhile [ $i -lt 1000 ]; do echo 'loud: line of the output'; i=$((i+1)); done\n"
 			+ "echo 'loud: CAUSE'\nexit 4\n");
 		fs.chmod(dir + "/loud", 0755);
-		let out = cmd_output.for_writer(tx.default_reload([ "loud" ], { ms: 2000 }, dir));
+		let out = cmd_output.for_writer(tx.default_reload([ "loud" ], { ms: 2000 }, dir, null, ubus.stub({})));
 		t.assert_match(out, /^loud exited with code 4: \.\.\.\nloud: line of the output\n/);
 		t.assert_equal(substr(out, -11), "loud: CAUSE");
 		t.assert_true(length(out) < 4200, sprintf("%d bytes", length(out)));
@@ -708,7 +804,7 @@ t.describe('transaction, the time that uapi waits for the reloads of a request',
 	t.it('waits 20 s by default', () => {
 		scripts([ "ok" ]);
 		let budget = {}, start = clock(true);
-		t.assert_equal(tx.default_reload([ "firewall" ], budget, dir), null);
+		t.assert_equal(tx.default_reload([ "firewall" ], budget, dir, null, ubus.stub({})), null);
 		let from = budget.until - (start[0] * 1000 + start[1] / 1000000);
 		t.assert_true(from >= 20000 && from < 20500, sprintf("the time ran out %d ms after the start", from));
 		system("rm -rf " + DIR);

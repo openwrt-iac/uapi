@@ -782,6 +782,12 @@ function string_or_null(v) {
 	return (type(v) == "string") ? v : null;
 }
 
+// fw4's parse_int is `+val`. It uses the result as whole numbers, so the fraction of 1.5 does not count.
+function fw_int(v) {
+	let n = (type(v) == "string") ? int(+v) : null;
+	return (type(n) == "int") ? n : null;
+}
+
 // The read gives null for a value that fw4 refuses, which the schema takes, so this judges each such
 // option as uci holds it. A PATCH keeps an option that the request does not name, and the sweep
 // judges what uci holds, where a PUT removes each option that it leaves out.
@@ -822,6 +828,11 @@ function fw_family(v) {
 	if (v == "inet" || index(v, "4") >= 0) return "ipv4";
 	if (index(v, "6") >= 0) return "ipv6";
 	return v;
+}
+
+function fw_enum_family(v) {
+	let f = fw_family(v);
+	return (f == "any" || f == "ipv4" || f == "ipv6") ? f : null;
 }
 
 const UNIT_NSECS = { second: 1000000000, minute: 60000000000, hour: 3600000000000, day: 86400000000000 };
@@ -1038,6 +1049,167 @@ function schedule_schema() {
 	};
 }
 
+// Whether the write changes one of these fields of `match`. fw4 applies a section that breaks some
+// rules, and matches more traffic than the fields say, so a write that leaves the fields as they are
+// passes, also a PUT of the read.
+function match_changed(conn, id, from_uci, m, fields) {
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	if (type(stored) != "object") return true;
+	let old = from_uci(stored).match;
+	return length(filter(fields, (f) => sprintf("%J", old[f]) != sprintf("%J", m[f]))) > 0;
+}
+
+// The fields of an ipset section, and the set that `ipset` of a rule or a redirect names.
+const SET_TYPES = [ "ip", "port", "mac", "net" ];
+const SET_FIELDS = [ ...SET_TYPES, ...map(SET_TYPES, (t) => "src_" + t),
+                     ...map(SET_TYPES, (t) => "dest_" + t), ...map(SET_TYPES, (t) => "dst_" + t) ];
+
+// fw4's parse_ipsettype: a type or a prefix of one in any case, after a direction in lower case. null
+// when fw4 refuses a value, and for the type `set`, for which it skips the section.
+function fw_set_fields(v) {
+	let out = [];
+	for (let w in as_word_list_or_null(v) ?? []) {
+		let m = match(w, /^((src|dst|dest)_)?(.+)$/);
+		let t = m ? filter(SET_TYPES, (t) => substr(t, 0, length(m[3])) == lc(m[3]))[0] : null;
+		if (t == null) return null;
+		push(out, (m[1] ?? "") + t);
+	}
+	return (length(out) > 0) ? out : null;
+}
+
+// Whether fw4 keeps the section of the set.
+function set_loads(s) {
+	let fields = fw_set_fields(s.match), family = fw_enum_family(s.family);
+	if (fields == null || (family == null && s.family != null)) return false;
+	return family != "any" || length(filter(fields, (f) => match(f, /(ip|net)$/))) == 0;
+}
+
+// The set that a service or an interface declares over ubus, which fw4 takes as it takes one of uci.
+function declared_set(conn, name) {
+	let ask = (object, method, args) => {
+		try { return conn.call(object, method, args); }
+		catch (e) { return null; }
+	};
+	let sets = [];
+	let add = (holder) => { if (type(holder) == "object" && type(holder.firewall) == "array") push(sets, ...holder.firewall); };
+	for (let service, data in ask("service", "get_data", { type: "firewall" }) ?? {}) {
+		add(data);
+		if (type(data) == "object") for (let instance, d in data) add(d);
+	}
+	for (let i in ask("network.interface", "dump", {})?.interface ?? []) add(i.data);
+	return filter(sets, (s) => s?.type == "ipset" && s.name == name && normalize_bool("" + (s.enabled ?? 1), null) && set_loads(s))[0];
+}
+
+// The family that fw4 gives a list of addresses: null for both, or when a name of a network can be either.
+function addresses_family(v) {
+	let families = uniq(map(as_list(v), (a) => (type(a) != "string") ? null
+		: (index(a, ":") >= 0) ? "ipv6" : match(a, /^[ \t]*!?[ \t]*[0-9.\/-]+[ \t]*$/) ? "ipv4" : null));
+	return (length(families) == 1) ? families[0] : null;
+}
+
+const ICMPV6_NAMES = { "icmpv6": true, "ipv6-icmp": true, "58": true };
+const ADDRESS_FIELDS = [ "src_ip", "src_dip", "dest_ip" ];
+
+const SETMATCH_RE = /^[ \t]*(!?)[ \t]*([a-zA-Z_.][a-zA-Z0-9\/_.-]*)([ \t]+(.*))?$/;
+
+// The set of that name that fw4 uses, which is the one that a service declares when uci also holds
+// one, and the last section of uci that has the name.
+function find_set(conn, name) {
+	let named, set;
+	conn.uci_foreach("firewall", "ipset", (s) => {
+		if (s.name != name) return;
+		named = s;
+		if (normalize_bool(s.enabled ?? "1", null) && set_loads(s)) set ??= s;
+	});
+	return { named, set: declared_set(conn, name) ?? set };
+}
+
+function set_family_of(set) {
+	return fw_enum_family(set.family)
+		?? (length(filter(fw_set_fields(set.match) ?? [], (f) => !match(f, /mac$/))) > 0 ? "ipv4" : "any");
+}
+
+// The family that the sets of `match.ipset` give a section, or null, and whether one holds ports, with
+// which fw4 leaves every protocol but tcp and udp out.
+function setmatch_scope(conn, refs) {
+	let family = null, ports = false;
+	for (let v in (conn != null) ? as_list(refs) : []) {
+		let p = (type(v) == "string") ? whole_match(v, SETMATCH_RE) : null;
+		let found = p ? find_set(conn, p[2]) : null, set = found?.set ?? found?.named;
+		if (set == null) continue;
+		let f = set_family_of(set);
+		if (f != "any") family ??= f;
+		ports ||= length(filter(fw_set_fields(set.match) ?? [], (t) => match(t, /port$/))) > 0;
+	}
+	return { family, ports };
+}
+
+// fw4 skips a section for each of these. A write that changes none of the fields passes, and so do the
+// sweep and a write of the name, because fw4 can know a set that uapi does not see.
+function setmatch_errors(errs, json, conn, id, from_uci) {
+	let m = json.match ?? {}, active = json.enabled !== false;
+	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+	let refs = match_changed(conn, id, from_uci, m, [ "ipset" ])
+		|| (active && normalize_bool(stored?.enabled, null) === false);
+	if (!refs && !match_changed(conn, id, from_uci, m, [ "proto", "family", ...ADDRESS_FIELDS ])) return;
+	let protos = map(as_list(m.proto), (p) => lc(p));
+	let ported = length(filter(protos, (p) => TCPUDP[p])), wild = length(filter(protos, (p) => PROTO_WILDCARD[p]));
+	let takes_ports = ported > 0 || wild == length(protos);
+	let set_family = null, seen = {};
+	for (let i, v in as_list(m.ipset)) {
+		if (type(v) != "string") continue;
+		let bad = (code, message) => push(errs, { field: sprintf("match.ipset[%d]", i), code, message });
+		let p = whole_match(v, SETMATCH_RE);
+		let dirs = p ? filter(split(p[4] ?? "", /[ \t,]+/), (d) => d != "") : [];
+		if (p == null || length(dirs) > 3 || length(filter(dirs, (d) => d != "src" && d != "dst" && d != "dest")) > 0) {
+			bad("invalid_format", "must be the name of a set, after an optional '!', with up to three directions src or dest after it");
+			continue;
+		}
+		if (conn == null) continue;
+		let found = find_set(conn, p[2]), named = found.named;
+		let set = found.set ?? (active ? null : named);
+		if (set == null) {
+			if (refs) bad("conflict", sprintf("set %J %s, so fw4 skips the section", p[2],
+			                                 named ? "is not enabled, or fw4 skips it" : "does not exist"));
+			continue;
+		}
+		let types = map(fw_set_fields(set.match) ?? [], (f) => replace(f, /^.*_/, ""));
+		dirs = map(fw_set_fields(set.match) ?? [], (f, n) => match(dirs[n] ?? f, /^d/) ? "dest" : "src");
+		if (length(filter(types, (t, n) => t == "mac" && dirs[n] == "dest")) > 0)
+			bad("conflict", "matches a destination MAC address, which fw4 cannot do, so it skips the section");
+		let key = join(" ", [ p[2], ...dirs ]);
+		if (seen[key] != null && seen[key] != p[1])
+			bad("conflict", "is both negated and not negated here, so fw4 skips the section");
+		seen[key] ??= p[1];
+		if (index(types, "port") >= 0 && !takes_ports)
+			push(errs, { field: "match.proto", code: "conflict",
+			             message: "must hold tcp or udp, or be all, with a set that holds ports: fw4 skips the section otherwise" });
+		let own = set_family_of(set);
+		if (own != "any" && set_family != null && own != set_family)
+			push(errs, { field: "match.family", code: "conflict",
+			             message: sprintf("set %J is of the family %s and another set of %s, so fw4 skips the section", p[2], own, set_family) });
+		else if (own != "any") set_family = own;
+	}
+	if (set_family == null) return;
+
+	// fw4 judges each protocol on its own, and takes icmpv6 as IPv6 whatever `family` says.
+	let v6_protos = length(filter(protos, (p) => ICMPV6_NAMES[p]));
+	let mismatch = (field, what) => push(errs, { field, code: "conflict",
+		message: sprintf("%s, and a set in ipset is of the family %s, so fw4 skips the section", what, set_family) });
+	if (v6_protos > 0 && v6_protos == length(protos)) {
+		if (set_family != "ipv6") mismatch("match.proto", "icmpv6 is IPv6 only");
+	} else if ((m.family == "ipv4" || m.family == "ipv6") && m.family != set_family
+	           && !(v6_protos > 0 && set_family == "ipv6"))
+		mismatch("match.family", "is " + m.family);
+	for (let f in ADDRESS_FIELDS) {
+		let family = addresses_family(m[f]);
+		if (family != null && family != set_family) mismatch("match." + f, "holds only " + family + " addresses");
+	}
+}
+
+const SETMATCH_SCHEMA = { type: ["array", "null"], items: { type: "string" },
+	description: "Match the packets whose fields are in each of these sets of firewall/ipsets, given by their names, such as `[\"blocked\"]`. firewall4 before 2026-12-29 skips a section with more than one. A leading '!' matches the packets that are not in the set, and up to three directions after the name, src or dest, replace those of the set, such as `blocked dest`. A set that a service or an interface declares over ubus counts too. A set must exist and be enabled when a write changes this field or enables the section. fw4 skips the section while a set is missing, and a stored name of such a set is no error. A set that holds ports needs tcp or udp in `proto`, or all, and fw4 leaves out the other protocols." };
+
 // fw4's parse_icmptype: a name of its ICMP table, of its ICMPv6 table or of both, case-sensitive, or a
 // number with an optional code, which it matches in both families.
 const ICMP_NAMES = {
@@ -1083,16 +1255,6 @@ function fw_icmp_families(v) {
 		? { ipv4: true, ipv6: true } : null;
 }
 
-// Whether the write changes one of these fields of `match`. fw4 applies a section that breaks some
-// rules, and matches more traffic than the fields say, so a write that leaves the fields as they are
-// passes, also a PUT of the read.
-function match_changed(conn, id, from_uci, m, fields) {
-	let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
-	if (type(stored) != "object") return true;
-	let old = from_uci(stored).match;
-	return length(filter(fields, (f) => sprintf("%J", old[f]) != sprintf("%J", m[f]))) > 0;
-}
-
 return {
 	normalize_bool, platform_bool,
 	shell_bool,
@@ -1107,6 +1269,7 @@ return {
 	string_or_null, fw_limit, nft_overflows, fw_burst, fw_limit_errors, LIMIT_FORM,
 	fw_log_errors, log_schema, log_limit_schema,
 	match_limit_from_uci, match_limit_to_uci, match_limit_errors, match_limit_schema,
+	fw_int, fw_enum_family, SET_FIELDS, fw_set_fields, setmatch_errors, setmatch_scope, SETMATCH_SCHEMA,
 	schedule_from_uci, schedule_to_uci, schedule_errors, schedule_schema,
 	PORT_RE, PORT_MATCH_RE, PORT_MAX, port_problem,
 	PROTO_RE, PROTO_MAX, proto_problem, port_proto_conflict, MUSL_PROTOCOLS,
