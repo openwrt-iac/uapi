@@ -127,6 +127,7 @@ The section of each release in `CHANGELOG.md` is the full record.
   add when a
   typical real configuration sets options the curated layer doesn't
   surface.
+
 ## Install the deferred packages in CI
 
 Partly done in 2.5.0. lldpd and vnstat2 are installed by `install_uapi`'s
@@ -152,12 +153,6 @@ uninstalled
 package is never exercised against real configuration, so a wrong section type
 is
 indistinguishable from a right one.
-
-Note for whoever picks up the rest: on the standing test box the distfeeds
-needed pointing at
-25.12.5 and the kmods feed at kernel `6.12.94-1-a7bc15f4...`, or every `kmod-*`
-dependency
-is unresolvable.
 
 ## Hardening (next, no new wire surface)
 
@@ -212,10 +207,10 @@ is unresolvable.
     still gets
     no answer.
   - A change to uhttpd to send `SIGTERM` and wait before `SIGKILL`, so that a
-    request can
-    ignore it with ucode's `signal()` until its recipe ends. That is upstream
-    work, and the
-    wait would bound how long a recipe may take.
+    request can ignore it with ucode's `signal()` until its recipe ends.
+    openwrt/uhttpd#48 proposes it, and
+    [#488](https://github.com/openwrt-iac/uapi/issues/488) holds the uapi side.
+    The wait bounds how long a recipe may take.
   The details are under Open findings in `docs/lock-state-audit.md`.
 
 - **The restore after a failed reload leaves a package that another writer

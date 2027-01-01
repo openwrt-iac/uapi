@@ -265,8 +265,8 @@ leftover-prone (e.g. survives an adopt + proto switch). The set today is
 `network/interfaces` `netmask`, `broadcast`, `gateway`, `ip6gw` and `ip6prefix`,
 the openvpn options of `network/interfaces` that read null when unset,
 `firewall/zones` `input`, `output_policy` and `forward`, `sqm/queues` `ilimit`,
-`elimit`, `itarget`, `etarget`, `iqdisc_opts` and `eqdisc_opts`, and `instance`
-of `dhcp/hosts`, `dhcp/domains` and `dhcp/cnames`, and the fields that read null
+`elimit`, `itarget`, `etarget`, `iqdisc_opts` and `eqdisc_opts`, `instance` of
+`dhcp/hosts`, `dhcp/domains` and `dhcp/cnames`, and the fields that read null
 when unset among those that 4.2.0 added to `firewall/rules`,
 `firewall/redirects`, `firewall/nat`, `firewall/zones`, `dhcp/servers`,
 `dhcp/dnsmasq` and `wireless/interfaces`, except the lists, which an empty list
