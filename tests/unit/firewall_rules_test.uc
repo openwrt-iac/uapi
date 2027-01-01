@@ -508,6 +508,43 @@ t.describe('firewall.rules icmp_type', () => {
 		t.assert_deep_equal(gate({ proto: [ 'icmp' ], family: 'ipv6', icmp_type: [ 'bad-header', 'host-unknown' ] }), []);
 	});
 
+	t.it('needs a type of each family in which fw4 renders the rule', () => {
+		let conflict = [ [ "match.icmp_type", "conflict" ] ];
+		for (let m in [
+			{ proto: [ 'icmp', 'icmpv6' ], icmp_type: [ 'fragmentation-needed' ] },
+			{ proto: [ 'icmp' ], src_ip: [ '10.0.0.0/8', 'fd00::/8' ], icmp_type: [ 'timestamp-request' ] },
+			{ proto: [ 'icmp' ], dest_ip: [ 'lan' ], icmp_type: [ 'timestamp-request' ] },
+			{ proto: [ 'icmp' ], src_ip: [ '!10.0.0.0/8' ], icmp_type: [ 'packet-too-big' ] },
+			{ proto: [ 'icmp' ], dest_ip: [ 'fd00::1' ], icmp_type: [ 'timestamp-request' ] },
+			{ proto: [ 'icmp' ], dscp: 'CS1', icmp_type: [ 'timestamp-request' ] },
+		]) {
+			t.assert_deep_equal(gate(m), conflict, sprintf("%J", m));
+			t.assert_deep_equal(gate({ ...m, icmp_type: [ 'timestamp-request', 'packet-too-big' ] }), [], sprintf("%J", m));
+		}
+		for (let m in [
+			{ proto: [ 'icmp' ], src_ip: [ '10.0.0.0/8' ], icmp_type: [ 'timestamp-request' ] },
+			{ proto: [ 'icmp' ], src_ip: [ 'fd00::/8' ], dest_ip: [ 'lan' ], icmp_type: [ 'packet-too-big' ] },
+			{ proto: [ 'icmp' ], family: 'ipv4', dscp: 'CS1', icmp_type: [ 'timestamp-request' ] },
+		])
+			t.assert_deep_equal(gate(m), [], sprintf("%J", m));
+	});
+
+	t.it('judges the types again when a write changes the addresses, the zone or the DSCP, or enables the rule', () => {
+		let field = (c, body) => { let r = h.patch(c, ctx, 'r', body); return r.body.errors?.[0]?.field ?? r.status; };
+		let v4 = { proto: 'icmp', icmp_type: 'timestamp-request' };
+		for (let match in [ { src_ip: [ 'fd00::/8' ] }, { dest_ip: [ 'fd00::/8' ] }, { dscp: 'CS1' } ])
+			t.assert_equal(field(box(v4), { match }), 'match.icmp_type', sprintf("%J", match));
+		for (let zone in [ { family: 'ipv6' }, { subnet: 'fd00::/8' } ])
+			for (let end in [ 'src_zone', 'dest_zone' ]) {
+				let c = box({ ...v4, src: null });
+				c._state.uci.firewall.six = { '.type': 'zone', '.anonymous': false, name: 'six', ...zone };
+				t.assert_equal(field(c, { match: { [end]: 'six' } }), 'match.icmp_type', sprintf("%s %J", end, zone));
+			}
+		t.assert_equal(field(box({ ...v4, family: 'ipv6', enabled: '0' }), { enabled: true }), 'match.icmp_type');
+		t.assert_equal(field(box({ ...v4, family: 'ipv6', enabled: '0' }), { name: 'x' }), 200);
+		t.assert_equal(field(box({ ...v4, family: 'ipv6' }), { enabled: true }), 200);
+	});
+
 	t.it('a stored type that fw4 ignores blocks no other write, and one that fw4 refuses does', () => {
 		let c = box({ proto: 'tcp', icmp_type: 'echo-request' });
 		t.assert_deep_equal(h.sweep(c), []);

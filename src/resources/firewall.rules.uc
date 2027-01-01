@@ -106,8 +106,46 @@ function range_error(field, value, max, errs) {
 }
 
 const ICMP_PROTOS = { "icmp": true, "1": true, "icmpv6": true, "ipv6-icmp": true, "58": true };
+const ICMP_LABELS = { ipv4: "ICMP", ipv6: "ICMPv6" };
 
-function check_icmp_type(m, protos, changed, errs) {
+// A name is a network, whose addresses can be of both families.
+function address_families(v) {
+	let out = {};
+	for (let entry in as_list(v))
+		for (let a in filter(split(replace(entry, "!", " "), /[ \t]+/), (w) => w != "")) {
+			let v6 = index(a, ":") >= 0;
+			if (v6 || !match(a, /^[0-9]+\./)) out.ipv6 = true;
+			if (!v6) out.ipv4 = true;
+		}
+	return out;
+}
+
+function one_family(families) {
+	return (length(families) == 1) ? keys(families)[0] : null;
+}
+
+function zone_family(conn, names) {
+	let found = null;
+	if (conn == null) return null;
+	conn.uci_foreach("firewall", "zone", function(z) {
+		if (index(names, z.name) < 0) return;
+		let f = values.fw_family(z.family);
+		found ??= (f == "ipv4" || f == "ipv6") ? f : one_family(address_families(z.subnet));
+	});
+	return found;
+}
+
+// The families in which fw4 renders the rule for the protocol icmp: the one that the rule, its
+// addresses or a zone give, else each one that a type, an address or the DSCP match gives.
+function icmp_rule_families(m, types, conn) {
+	let src = address_families(m.src_ip), dest = address_families(m.dest_ip);
+	let family = (m.family == "ipv4" || m.family == "ipv6") ? m.family
+		: one_family(src) ?? one_family(dest) ?? zone_family(conn, [ m.src_zone, m.dest_zone ]);
+	if (family != null) return [ family ];
+	return filter(keys(ICMP_LABELS), (f) => types[f] || src[f] || dest[f] || m.dscp != null);
+}
+
+function check_icmp_type(m, protos, changed, conn, errs) {
 	let types = as_list(m.icmp_type);
 	if (length(types) == 0) return;
 	let families = {}, refused = false;
@@ -127,13 +165,15 @@ function check_icmp_type(m, protos, changed, errs) {
 		             message: "needs the protocol icmp or icmpv6: firewall4 ignores the type on any other, so this rule would match the whole protocol instead" });
 		return;
 	}
-	// fw4 matches icmpv6 in IPv6 only, whatever the family says.
-	let v6_only = length(filter(icmp, (p) => p == "icmp" || p == "1")) == 0;
-	let family = v6_only ? "ipv6" : m.family;
-	if ((family == "ipv4" || family == "ipv6") && !families[family])
-		push(errs, { field: "match.icmp_type", code: "conflict",
-		             message: sprintf("holds no type of %s: firewall4 leaves out a type of the other family, so this rule would match all of %s instead",
-		                              family == "ipv4" ? "ICMP" : "ICMPv6", family == "ipv4" ? "ICMP" : "ICMPv6") });
+	// fw4 renders each protocol on its own, and matches icmpv6 in IPv6 only, whatever the family says.
+	let rendered = [];
+	for (let p in icmp)
+		push(rendered, ...((p == "icmp" || p == "1") ? icmp_rule_families(m, families, conn) : [ "ipv6" ]));
+	for (let f in uniq(rendered))
+		if (!families[f])
+			push(errs, { field: "match.icmp_type", code: "conflict",
+			             message: sprintf("holds no type of %s, which the protocols, the family, the addresses or the DSCP of this rule include: firewall4 leaves out a type of the other family, so this rule would match all of %s there. Add a type of it, or limit the rule to the other family",
+			                              ICMP_LABELS[f], ICMP_LABELS[f]) });
 }
 
 function check_target_coupling(json, errs) {
@@ -239,8 +279,13 @@ function validate(json, conn, id, delta, partial) {
 		push(errs, { field: "match.proto", code: "conflict",
 		             message: "firewall4 keeps a port match only on tcp or udp, so this rule would match the whole protocol instead" });
 
-	if (proto_ok)
-		check_icmp_type(m, protos, values.match_changed(conn, id, fromUci, m, [ "icmp_type", "proto", "family" ]), errs);
+	if (proto_ok) {
+		let stored = (conn != null && id != null) ? conn.uci_get("firewall", id) : null;
+		let enables = json.enabled !== false && fw_bool(stored?.enabled, true) === false;
+		let changed = enables || values.match_changed(conn, id, fromUci, m,
+			[ "icmp_type", "proto", "family", "src_ip", "dest_ip", "dscp", "src_zone", "dest_zone" ]);
+		check_icmp_type(m, protos, changed, conn, errs);
+	}
 
 	check_target_coupling(json, errs);
 	range_error("set_mark", json.set_mark, values.MARK_MAX, errs);
@@ -319,7 +364,7 @@ return {
 				proto:     { type: ["array", "null"], items: { type: "string", pattern: values.PROTO_RE },
 				             description: "Match protocols by name or number, e.g. tcp, udp, gre, sctp, 47, or the wildcards all / any / tcpudp. Every protocol must be tcp or udp when a port is matched, because firewall4 keeps a port match only on those and would otherwise emit a rule matching the whole protocol. Defaults to tcpudp when unset" },
 				icmp_type: { type: ["array", "null"], items: { type: "string" },
-				             description: "Match ICMP types by the names of firewall4, such as echo-request, or by number, as type or type/code, such as 130/0. A type name that only ICMP or only ICMPv6 has matches in that family alone. `any` matches only the type 255, so leave the field out to match every type. Needs icmp or icmpv6 in `proto`, because firewall4 ignores it on any other protocol and would match the whole protocol instead. With a `family`, one type at least must exist in it, for the same reason" },
+				             description: "Match ICMP types by the names of firewall4, such as echo-request, or by number, as type or type/code, such as 130/0. A type name that only ICMP or only ICMPv6 has matches in that family alone. `any` matches only the type 255, so leave the field out to match every type. Needs icmp or icmpv6 in `proto`, because firewall4 ignores it on any other protocol and would match the whole protocol instead. The list must hold a type of each family that the rule matches, for the same reason. These are the `family`, or the one of the addresses or of the zone, or both, and always IPv6 for the protocol icmpv6." },
 				family:    { type: "string", enum: keys(VALID_FAMILIES), default: "any" },
 				mark:      { type: ["string", "null"], pattern: values.MARK_MATCH_RE,
 				             description: "Match fwmark as value or value/mask, optionally negated with a leading '!'" },

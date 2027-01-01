@@ -26,6 +26,7 @@ t.describe('values: the parsers of fw4', () => {
 	]);
 	table("fw_burst", values.fw_burst, [
 		[ [ "0x10" ], 16 ], [ [ "1e3" ], 1000 ], [ [ "-1" ], -1 ], [ [ "16.5" ], null ], [ [ "x" ], null ], [ [ null ], null ],
+		[ [ "99999999999999999999" ], null ],
 	]);
 	table("fw_icmp_families", values.fw_icmp_families, [
 		[ [ "echo-request" ], { ipv4: true, ipv6: true } ],

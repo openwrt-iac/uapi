@@ -162,8 +162,12 @@ function check_clear_on_omit_shape(content, fields) {
 		let list_re = regexp(sprintf('\\b%s:\\s*as_(word_)?list_or_null\\(', field));
 		let enum_re = regexp(sprintf('\\b%s:\\s*values\\.fw_enum\\(section\\.[a-zA-Z_][a-zA-Z0-9_]*,', field));
 		let netifd_re = regexp(sprintf('\\b%s:\\s*(values\\.)?(netifd_int|netifd_string|as_int)\\(section\\.[a-zA-Z_][a-zA-Z0-9_]*\\)', field));
-		if (!match(content, scalar_re) && !match(content, list_re) && !match(content, enum_re) && !match(content, netifd_re))
-			push(errors, sprintf("field '%s' has \"x-uapi-clear-on-omit\": true but its fromUci is not `section.X ?? null`, `values.config_get(section.X) ?? null`, `as_list_or_null(...)`, `as_word_list_or_null(...)`, `values.fw_enum(section.X, ...)`, `netifd_int(section.X)`, `netifd_string(section.X)` or `as_int(section.X)`, and each of those reads absent as null, which is what a plain-Optional attribute needs. Plain `as_list` returns [] and trips 'Provider produced inconsistent result'", field));
+		// wireless/interfaces: joined() and ucode_int() without a fallback, and a ternary that tests the key.
+		let wifi_re = regexp(sprintf('\\b%s:\\s*((joined|ucode_int)\\(section\\.[a-zA-Z_][a-zA-Z0-9_]*\\),|\\(section\\.[a-zA-Z_][a-zA-Z0-9_]* == null\\) \\? null :)', field));
+		let text_re = regexp(sprintf('\\b%s:\\s*values\\.string_or_null\\(section\\.[a-zA-Z_][a-zA-Z0-9_]*\\)', field));
+		if (!match(content, scalar_re) && !match(content, list_re) && !match(content, enum_re) && !match(content, netifd_re)
+		    && !match(content, wifi_re) && !match(content, text_re))
+			push(errors, sprintf("field '%s' has \"x-uapi-clear-on-omit\": true but its fromUci is not `section.X ?? null`, `values.config_get(section.X) ?? null`, `as_list_or_null(...)`, `as_word_list_or_null(...)`, `values.fw_enum(section.X, ...)`, `netifd_int(section.X)`, `netifd_string(section.X)`, `as_int(section.X)`, `values.string_or_null(section.X)`, `joined(section.X)`, `ucode_int(section.X)` or `(section.X == null) ? null : ...`, and each of those reads absent as null, which is what a plain-Optional attribute needs. Plain `as_list` returns [] and trips 'Provider produced inconsistent result'", field));
 	}
 	return errors;
 }
@@ -188,6 +192,30 @@ function check_clear_on_omit_type(content, fields) {
 			push(errors, sprintf("field '%s' has \"x-uapi-clear-on-omit\": true but its type does not include \"null\" (provider sends JSON null to clear; non-nullable type rejects the wire payload)", m[1]));
 	}
 	return errors;
+}
+
+// The scans above read one file as text, so they miss a flag in a schema that a helper of
+// src/lib/values.uc builds, such as `limit` and the schedule in `match`. This check reads the loaded
+// module, whose flagged fields must read null for a section without options.
+function check_loaded(path) {
+	let resource = loadfile("./" + path, { raw_mode: true })();
+	let errors = [], count = 0;
+	let walk;
+	walk = function(props, read, at) {
+		for (let name, p in props) {
+			if (type(p.properties) == "object") walk(p.properties, read?.[name], at + name + ".");
+			if (p["x-uapi-clear-on-omit"] !== true) continue;
+			count++;
+			if (exists(p, "default"))
+				push(errors, sprintf("field '%s%s' carries both a default and \"x-uapi-clear-on-omit\"", at, name));
+			if (read?.[name] != null)
+				push(errors, sprintf("field '%s%s' carries \"x-uapi-clear-on-omit\" but reads %J for a section without options, and a plain-Optional attribute needs null", at, name, read[name]));
+			if (index(type(p.type) == "array" ? p.type : [ p.type ], "null") < 0 && !p["x-uapi-read-nullable"])
+				push(errors, sprintf("field '%s%s' carries \"x-uapi-clear-on-omit\" but takes no null", at, name));
+		}
+	};
+	walk(resource.schema_properties, resource.fromUci({ '.name': 'x', '.type': resource.type }, null), "");
+	return { errors, count };
 }
 
 function lint_file(path, content) {
@@ -273,7 +301,10 @@ for (let fname in sort(resources)) {
 	for (let e in lint_file("src/resources/" + fname, content)) push(all_errors, e);
 	let path = replace(substr(fname, 0, length(fname) - 3), ".", "/");
 	push(paths, path);
-	if (length(find_clear_on_omit_fields(content)) > 0) push(flagged, path);
+	if (index(content, "schema_properties") < 0 || index(content, "fromUci") < 0) continue;
+	let loaded = check_loaded("src/resources/" + fname);
+	for (let e in loaded.errors) push(all_errors, sprintf("  %s: %s", fname, e));
+	if (loaded.count > 0) push(flagged, path);
 }
 for (let e in check_flag_docs(paths, flagged)) push(all_errors, e);
 

@@ -21,7 +21,9 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   firewall4 or of numbers, such as `echo-request` or `130/0`. OpenWrt sets it on
   its own rules, such as Allow-Ping and Allow-MLD. Until now a read did not show
   it, and a PUT removed it, so that the rule then matched every ICMP type. A PUT
-  that leaves the field out still removes it. (#539)
+  that leaves the field out still removes it. A write refuses a list without a
+  type of each family that the rule matches, since fw4 then matches every type
+  of that family. (#539) (#544)
 - **`firewall/rules`, `firewall/redirects` and `firewall/nat` model `limit` and
   `limit_burst`**, the rate up to which a section matches packets, such as
   `1000/sec`. OpenWrt sets `limit` on its rules Allow-ICMPv6-Input and
@@ -49,7 +51,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `max_valid_lifetime`, `dhcpv6_pd`, `dhcpv6_pd_min_len`, `master`,
   `ndproxy_routing`, `ndproxy_slave`, `dns_service`, `dnr`, `ntp` and
   `ipv6_only_preferred`. A write refuses an `ntp` entry of `0.0.0.0` or `::`,
-  for which odhcpd drops the whole interface. (#534)
+  for which odhcpd drops the whole interface, and the intervals and lifetimes
+  with which odhcpd stops its periodic router advertisements. (#534) (#544)
 - **`dhcp/dnsmasq` models more DNS settings of LuCI's form**: `strictorder`,
   `allservers`, `min_cache_ttl`, `max_cache_ttl`, `nonegcache`,
   `rebind_domain`, `rebind_localhost`, `localservice`, `localise_queries`,
@@ -64,10 +67,17 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `ieee80211w_max_timeout`, `ieee80211w_retry_timeout` and `ocv`. A PUT that
   leaves one out removes it, as it did before. A write that turns on an option
   that the installed hostapd or wpa_supplicant is built without answers 422
-  `conflict`. A section on which uci holds one of the two timeouts outside 1 to
-  4294967295, for which wifi-scripts stops the radio, answers 422 `out_of_range`
-  to a write that keeps it, under the broken-state carve-out of
-  `docs/versioning.md`. (#537)
+  `conflict`, and so does one that enables an SSID or a radio which holds such
+  an option. An enabled SSID on which uci holds one of the two timeouts outside
+  1 to 4294967295, for which wifi-scripts stops the radio, answers 422
+  `out_of_range` to a write that keeps it, under the broken-state carve-out of
+  `docs/versioning.md`. (#537) (#544)
+- **The new fields that take one value and read null when unset carry
+  `x-uapi-clear-on-omit`**, so a Terraform user who removes one from the
+  configuration removes it from the router. Two stock rules, Allow-ICMPv6-Input
+  and Allow-ICMPv6-Forward, hold a `limit`, so a configuration that manages them
+  must state it to keep it. `leasedir` of `dhcp/odhcpd` does not carry the flag.
+  (#544)
 
 ### Removed
 
