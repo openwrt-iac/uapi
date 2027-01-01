@@ -151,12 +151,12 @@ only the entries of that section.
 
 ### Calendar
 
-A minor ships once a month, on the first Monday, from `next`. If no PR merged
-into `next` since the last minor, that month has no minor. The calendar
+A minor ships once a month, at the start of the month, from `next`. If no PR
+merged into `next` since the last minor, that month has no minor. The calendar
 started with 4.1.0. A major takes the place of the minor of its month.
 
-On the Thursday before, cut the release branch from `next` and open the
-release PR. PRs on `next` wait for the tag. Before the tag:
+A few days before, cut the release branch from `next` and open the release PR.
+PRs on `next` wait for the tag. Before the tag:
 
 1. Install the APK of the release PR on a test box, and try each change of
    the section there.
