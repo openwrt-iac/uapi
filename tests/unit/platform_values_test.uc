@@ -219,8 +219,11 @@ t.describe('property: a value that the platform takes is no error of the section
 		t.it(sprintf("%s %s %J", row[0], option, value), () => {
 			let s = seed(row);
 			let mine = (e) => e.field == field || index(e.field, field + "[") == 0 || index(e.field, field + ".") == 0;
-			for (let sw in s.h.sweep(s.conn))
+			for (let sw in s.h.sweep(s.conn)) {
+				for (let e in sw.errors)
+					t.assert_deep_equal(filter(keys(e), (k) => !(k in [ "field", "code", "message", "live" ])), [], "the spec declares no other field");
 				t.assert_deep_equal(map(filter(sw.errors, mine), (e) => e.code), (sw.id == s.c.id) ? row[6] ?? [] : [], sprintf("swept %J", sw.errors));
+			}
 			let body = other_field(s.mod, read_of(s), field);
 			let r = s.c.singleton ? s.h.patch(s.conn, ctx, body) : s.h.patch(s.conn, ctx, s.c.id, body);
 			t.assert_equal(r.status, 200, sprintf("%J", r.body));

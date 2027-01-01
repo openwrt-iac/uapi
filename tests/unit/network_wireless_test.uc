@@ -1544,6 +1544,25 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 		}
 	});
 
+	t.it('an SSID does not move to an enabled radio with an option that stops it', () => {
+		for (let p in [ [ 'time_advertisement', '1', MINI ], [ 'ieee80211w', '3', MINI ], [ 'bss_transition', '1', MINI ], [ 'bss_transition', '1', FULL ] ]) {
+			let c = box(p[2], { device: 'radio1', [p[0]]: p[1] });
+			for (let r in [ 'radio0', 'radio1', 'radio2' ])
+				c._state.uci.wireless[r] = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled: (r == 'radio0') ? '0' : '1' };
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: 'radio2' }).status, 200, p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: 'radio0' }).status, (p[2] == FULL) ? 200 : 422, p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: [ 'radio1', 'radio0' ] }).status, (p[2] == FULL) ? 200 : 422, p[0]);
+			if (p[2] == FULL) continue;
+			c._state.uci.wireless.radio3 = { ...c._state.uci.wireless.radio0 };
+			c._state.uci.wireless.w1.device = [ 'radio0', 'radio1' ];
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: 'radio3' }).status, 422, p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: [ 'radio0', 'radio3' ] }).status, 422, p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { device: 'radio0' }).status, 200, p[0]);
+			c._state.uci.wireless.w1.device = 'radio0';
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, p[0]);
+		}
+	});
+
 	t.it('a stored timeout out of range blocks no write of a disabled SSID, and the write that disables it', () => {
 		for (let f in [ 'ieee80211w_max_timeout', 'ieee80211w_retry_timeout' ]) {
 			t.assert_equal(ifaces.patch(box(FULL, { [f]: '0' }), ctx, 'w1', { disabled: true }).status, 200, f);
