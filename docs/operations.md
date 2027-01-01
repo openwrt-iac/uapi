@@ -563,6 +563,15 @@ when the daemon does not read the value yet. A write of the section is refused
 for the error either way, because another writer, such as LuCI, can enable the
 section later.
 
+For `wireless/interfaces`, the sweep also lists a stored `bss_transition`,
+`wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`,
+`time_advertisement` or `time_zone` that stops the radio, hostapd or
+wpa_supplicant. Such an option blocks no write that leaves it as it is, unless
+the write enables the SSID or its radio, or puts the SSID on another enabled
+radio. An `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` out of range
+blocks no write of an SSID that stays disabled, and every other write that keeps
+it.
+
 The sweep also lists a `network/wireguard_peers` peer that keeps its interface
 down, because wg refuses the config of the whole interface for one of its
 values, with code `conflict` on the field `""` and a message that names the
