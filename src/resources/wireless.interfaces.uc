@@ -274,7 +274,8 @@ function toUci(json) {
 // The modes of supplicant.uc that turn management frame protection on, whatever ieee80211w holds.
 const PMF_ENCRYPTION = { "owe": true, "sae": true, "sae-mixed": true, "sae-compat": true, "wpa3": true, "wpa3-mixed": true, "wpa3-192": true };
 
-// What breaks the daemon for a combination of fields, `live` while the daemon reads it with the radio on.
+// What breaks the daemon for a combination of fields, or for a stored value that the schema refuses in
+// a request (`unsendable`). `live` while the daemon reads it with the radio on.
 function combination_errors(json, conn) {
 	let errs = [];
 	let mode = json.mode ?? "ap", base = base_encryption(json.encryption);
@@ -283,6 +284,13 @@ function combination_errors(json, conn) {
 	let lacks = (feature) => conn != null && conn.daemon_feature(daemon, feature) === false;
 	let on = json.mode != null && json.disabled !== true;
 	let err = (field, live, message) => push(errs, { field, code: "conflict", message, live });
+
+	let unsendable = (field, code, live, message) => push(errs, { field, code, message, live, unsendable: true });
+	if (type(json.time_zone) == "string" && !values.whole_match(json.time_zone, regexp(TZ_PATTERN)))
+		unsendable("time_zone", "invalid_format", on && mode == "ap", TZ_RULE + ": hostapd refuses its whole config for another length");
+	for (let f, valid in { time_advertisement: [ 0, 2 ], ieee80211w: [ 0, 1, 2 ] })
+		if (json[f] != null && !(json[f] in valid))
+			unsendable(f, "not_in_enum", on, sprintf("must be one of %s: wifi-scripts stops the setup of the radio for another value", join(", ", valid)));
 
 	for (let f in WNM_FLAGS)
 		if (json[f] && mode == "ap" && lacks("eap"))
@@ -307,13 +315,14 @@ function timeout_errors(json) {
 
 function validate(json, conn, id, delta) {
 	let errs = combination_errors(json, conn);
+	if (id == null) errs = filter(errs, (e) => !e.unsendable);
 	if (length(errs) > 0 && id != null) {
 		// A write that leaves a stored value as it is passes, unless it makes the daemon read the value.
 		let stored = conn.uci_get("wireless", id);
 		let view = stored ? fromUci(stored, null) : {};
 		let old = stored ? combination_errors(view, conn) : [];
-		errs = filter(errs, (e) => json[e.field] !== view[e.field]
-		              || !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
+		errs = filter(errs, (e) => (json[e.field] !== view[e.field]) ? !e.unsendable
+		              : !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
 	}
 
 	values.require_present(errs, json, "device");
@@ -497,18 +506,9 @@ function validate_new(json, conn) {
 function sweep_errors(section, conn) {
 	let json = fromUci(section, null);
 	let radio = radio_on(json, conn);
-	let on = radio && json.disabled !== true;
 	let errs = map(filter(combination_errors(json, conn), (e) => !e.luci), (e) => ({ ...e, live: e.live && radio }));
 	if (json.disabled === true)
 		for (let e in timeout_errors(json)) push(errs, { ...e, live: false });
-	if (type(json.time_zone) == "string" && !values.whole_match(json.time_zone, regexp(TZ_PATTERN)))
-		push(errs, { field: "time_zone", code: "invalid_format", message: TZ_RULE + ": hostapd refuses its whole config for another length",
-		             live: on && json.mode == "ap" });
-	for (let f, valid in { time_advertisement: [ 0, 2 ], ieee80211w: [ 0, 1, 2 ] })
-		if (json[f] != null && !(json[f] in valid))
-			push(errs, { field: f, code: "not_in_enum",
-			             message: sprintf("must be one of %s: wifi-scripts stops the setup of the radio for another value", join(", ", valid)),
-			             live: on && (json.mode in [ "ap", "sta", "adhoc", "mesh" ]) });
 	return errs;
 }
 
