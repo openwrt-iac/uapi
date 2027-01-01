@@ -70,6 +70,7 @@ const NTP_RE = "^[^ \t]*[^0:. \t][^ \t]*$";
 const NTP_RULE = "must be a host name or an address, in one word that holds a character other than 0, a dot and a colon, so not 0.0.0.0 or ::";
 // uci's blob.c truncates a number past int32 on its way to odhcpd.
 const INT32_MAX = 2147483647;
+const UINT32_MAX = 4294967295;
 const VALID_RA_FLAGS = [ "managed-config", "other-config", "home-agent", "none" ];
 
 // uci's blob converter splits an option at spaces and tabs and passes a list entry whole, and
@@ -169,12 +170,13 @@ function toUci(json) {
 	return out;
 }
 
-// odhcpd's parse_leasetime: null for a lifetime that sets no limit here.
-function lifetime_seconds(v) {
+// odhcpd's parse_leasetime, which keeps the default of 90 minutes for what it cannot parse or hold.
+function valid_lifetime(v) {
+	if (v == "infinite") return UINT32_MAX;
 	let m = (type(v) == "string") ? match(v, /^([0-9]+)([smhdw]?)$/) : null;
-	if (m == null) return null;
+	if (m == null) return 5400;
 	let n = +m[1] * { "": 1, s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m[2]];
-	return (n < 60) ? 60 : n;
+	return (n > UINT32_MAX) ? 5400 : (n < 60) ? 60 : n;
 }
 
 // What odhcpd makes of a set ra_mininterval.
@@ -206,16 +208,16 @@ function validate(json, conn, id, delta) {
 	// the valid lifetime that it announces. It clamps only a set ra_mininterval, and an unset one stays
 	// 200, so a lower max wraps and the delays last days.
 	let max = json.ra_maxinterval ?? 600, min = json.ra_mininterval;
-	let valid = lifetime_seconds(json.max_valid_lifetime);
+	let valid = valid_lifetime(json.max_valid_lifetime);
 	let stored = (id != null) ? conn?.uci_get("dhcp", id) : null;
 	let moved = stored == null || as_int(stored.ra_maxinterval) !== json.ra_maxinterval || as_int(stored.ra_mininterval) !== min
-		|| values.config_get(stored.max_valid_lifetime) !== json.max_valid_lifetime;
-	if (moved && type(max) == "int" && min == null && (max < 200 || (valid != null && valid < 200)))
+		|| values.config_get(stored.max_valid_lifetime) !== json.max_valid_lifetime || stored.ra !== json.ra;
+	if (moved && type(max) == "int" && min == null && (max < 200 || valid < 200))
 		push(errs, { field: "ra_mininterval", code: "required",
 		             message: "is required with a ra_maxinterval or a max_valid_lifetime below 200 seconds, because odhcpd keeps 200 for an unset one and then stops its periodic router advertisements" });
-	else if (moved && type(max) == "int" && type(min) == "int" && valid != null && valid < lowered_mininterval(min, max))
-		push(errs, { field: "max_valid_lifetime", code: "conflict",
-		             message: "must not be below ra_mininterval, because odhcpd then stops its periodic router advertisements" });
+	else if (moved && type(max) == "int" && type(min) == "int" && valid < lowered_mininterval(min, max))
+		push(errs, { field: (json.max_valid_lifetime == null) ? "ra_mininterval" : "max_valid_lifetime", code: "conflict",
+		             message: "ra_mininterval must not be above max_valid_lifetime, which is 90m when unset, because odhcpd then stops its periodic router advertisements" });
 
 	// Intentionally NOT verifying that json.interface names a real
 	// network.interface section: stock OpenWrt ships `config dhcp wan`

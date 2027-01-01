@@ -647,6 +647,13 @@ t.describe('dhcp.servers settings of the router advertisements and DHCPv6 of odh
 		t.assert_equal(status({}, { max_valid_lifetime: '1m', ra_mininterval: 500, ra_maxinterval: 80 }), 200);
 		t.assert_equal(status({ max_valid_lifetime: '1m', ra_mininterval: '30' }, { ra_mininterval: null }), 'ra_mininterval');
 		t.assert_equal(status({ max_valid_lifetime: '1m' }, { leasetime: '1h' }), 200);
+		t.assert_equal(status({ max_valid_lifetime: '1m', ra: 'disabled' }, { ra: 'server' }), 'ra_mininterval');
+		// Unset, and for a number past uint32, odhcpd takes 5400 seconds.
+		let long = { ra_maxinterval: 20000, ra_mininterval: 5401 };
+		t.assert_equal(status({}, long), 'ra_mininterval');
+		t.assert_equal(status({}, { ...long, ra_mininterval: 5400 }), 200);
+		t.assert_equal(status({}, { ...long, max_valid_lifetime: '99999999w' }), 'max_valid_lifetime');
+		for (let v in [ 'infinite', '2h' ]) t.assert_equal(status({}, { ...long, max_valid_lifetime: v }), 200, v);
 	});
 
 	t.it('refuses an ntp entry for which odhcpd drops the interface, in each spelling', () => {

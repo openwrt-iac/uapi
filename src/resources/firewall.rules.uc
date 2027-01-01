@@ -135,17 +135,20 @@ function zone_family(conn, names) {
 	return found;
 }
 
-// The families in which fw4 renders the rule for the protocol icmp: the one that the rule, its
-// addresses or a zone give, else each one that a type, an address or the DSCP match gives.
-function icmp_rule_families(m, types, conn) {
+// The families in which fw4 renders the rule for the protocol icmp or icmpv6. The rule, its addresses
+// or a zone can give one. fw4 skips icmpv6 when the addresses or a zone give IPv4. Without one, it
+// renders icmp in each family that a type, an address or the DSCP match gives, and in both when uci
+// holds the family `any`.
+function icmp_rule_families(m, types, conn, v6_proto, holds_any) {
 	let src = address_families(m.src_ip), dest = address_families(m.dest_ip);
-	let family = (m.family == "ipv4" || m.family == "ipv6") ? m.family
-		: one_family(src) ?? one_family(dest) ?? zone_family(conn, [ m.src_zone, m.dest_zone ]);
+	let given = one_family(src) ?? one_family(dest) ?? zone_family(conn, [ m.src_zone, m.dest_zone ]);
+	if (v6_proto) return (given == "ipv4") ? [] : [ "ipv6" ];
+	let family = (m.family == "ipv4" || m.family == "ipv6") ? m.family : given;
 	if (family != null) return [ family ];
-	return filter(keys(ICMP_LABELS), (f) => types[f] || src[f] || dest[f] || m.dscp != null);
+	return filter(keys(ICMP_LABELS), (f) => holds_any || types[f] || src[f] || dest[f] || m.dscp != null);
 }
 
-function check_icmp_type(m, protos, changed, conn, errs) {
+function check_icmp_type(m, protos, changed, conn, holds_any, errs) {
 	let types = as_list(m.icmp_type);
 	if (length(types) == 0) return;
 	let families = {}, refused = false;
@@ -165,10 +168,9 @@ function check_icmp_type(m, protos, changed, conn, errs) {
 		             message: "needs the protocol icmp or icmpv6: firewall4 ignores the type on any other, so this rule would match the whole protocol instead" });
 		return;
 	}
-	// fw4 renders each protocol on its own, and matches icmpv6 in IPv6 only, whatever the family says.
 	let rendered = [];
 	for (let p in icmp)
-		push(rendered, ...((p == "icmp" || p == "1") ? icmp_rule_families(m, families, conn) : [ "ipv6" ]));
+		push(rendered, ...icmp_rule_families(m, families, conn, p != "icmp" && p != "1", holds_any));
 	for (let f in uniq(rendered))
 		if (!families[f])
 			push(errs, { field: "match.icmp_type", code: "conflict",
@@ -284,7 +286,9 @@ function validate(json, conn, id, delta, partial) {
 		let enables = json.enabled !== false && fw_bool(stored?.enabled, true) === false;
 		let changed = enables || values.match_changed(conn, id, fromUci, m,
 			[ "icmp_type", "proto", "family", "src_ip", "dest_ip", "dscp", "src_zone", "dest_zone" ]);
-		check_icmp_type(m, protos, changed, conn, errs);
+		// A PUT removes a stored `any`, and a PATCH keeps it.
+		let holds_any = partial && m.family == "any" && values.fw_family(stored?.family) == "any";
+		check_icmp_type(m, protos, changed, conn, holds_any, errs);
 	}
 
 	check_target_coupling(json, errs);
