@@ -86,11 +86,13 @@ const ROWS = [
 	[ "wireless.interfaces.uc", "w1", "mobility_domain", "4f57", "mobility_domain" ],
 	[ "wireless.interfaces.uc", "w1", "r1_key_holder", [ "02aabbccddee" ], "r1_key_holder" ],
 	[ "wireless.interfaces.uc", "w1", "r1_key_holder", "02aabbccddee", "r1_key_holder" ],
-	[ "wireless.interfaces.uc", "w2", "ieee80211w", "3", "ieee80211w" ],
+	// The last column holds the codes that the sweep gives for a value that the platform refuses, which
+	// still blocks no write of another field.
+	[ "wireless.interfaces.uc", "w2", "ieee80211w", "3", "ieee80211w", {}, [ "not_in_enum" ] ],
 	[ "wireless.interfaces.uc", "w2", "ieee80211w", "yes", "ieee80211w" ],
 	[ "wireless.interfaces.uc", "w2", "ocv", "15", "ocv" ],
-	[ "wireless.interfaces.uc", "w2", "time_advertisement", "1", "time_advertisement" ],
-	[ "wireless.interfaces.uc", "w2", "time_zone", "UTC", "time_zone" ],
+	[ "wireless.interfaces.uc", "w2", "time_advertisement", "1", "time_advertisement", {}, [ "not_in_enum" ] ],
+	[ "wireless.interfaces.uc", "w2", "time_zone", "UTC", "time_zone", {}, [ "invalid_format" ] ],
 	[ "wireless.interfaces.uc", "w1", "ocv", "2", "ocv" ],
 	[ "mwan3.globals.uc", "globals", "mmx_mask", "16128", "mmx_mask" ],
 	[ "mwan3.globals.uc", "globals", "mmx_mask", "0x000003F00", "mmx_mask" ],
@@ -218,7 +220,7 @@ t.describe('property: a value that the platform takes is no error of the section
 			let s = seed(row);
 			let mine = (e) => e.field == field || index(e.field, field + "[") == 0 || index(e.field, field + ".") == 0;
 			for (let sw in s.h.sweep(s.conn))
-				t.assert_deep_equal(filter(sw.errors, mine), [], sprintf("swept %J", sw.errors));
+				t.assert_deep_equal(map(filter(sw.errors, mine), (e) => e.code), (sw.id == s.c.id) ? row[6] ?? [] : [], sprintf("swept %J", sw.errors));
 			let body = other_field(s.mod, read_of(s), field);
 			let r = s.c.singleton ? s.h.patch(s.conn, ctx, body) : s.h.patch(s.conn, ctx, s.c.id, body);
 			t.assert_equal(r.status, 200, sprintf("%J", r.body));

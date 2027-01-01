@@ -286,6 +286,12 @@ t.describe('dhcp.dnsmasq DNS options', () => {
 				t.assert_equal(c._state.uci.dhcp.main[f], null, f);
 			}
 		t.assert_equal(h.patch(stored({}), ctx, { rebind_domain: [ substr(label, 1) + '.com' ] }).status, 200);
+		// 2.93 answers with a name of 253 characters, and segfaults with one of 254.
+		let name = (n) => { let three = substr(label, 1) + '.'; return three + three + three + substr(label, 0, n - 192); };
+		for (let end in [ '', '.' ]) {
+			t.assert_equal(h.patch(stored({}), ctx, { rebind_domain: [ name(253) + end ] }).status, 200, end);
+			t.assert_equal(h.patch(stored({}), ctx, { rebind_domain: [ name(254) + end ] }).status, 422, end);
+		}
 	});
 });
 
@@ -607,7 +613,7 @@ t.describe('dhcp.servers settings of the router advertisements and DHCPv6 of odh
 		for (let v in [ 'low', 'medium', 'high' ]) t.assert_equal(status('ra_preference', v), 200, v);
 		t.assert_equal(status('ra_preference', 'highest'), 'ra_preference not_in_enum');
 		for (let k in [ 'max_preferred_lifetime', 'max_valid_lifetime' ]) {
-			for (let v in [ '300', '30s', '5m', '3h', '7d', '1w', 'infinite' ]) t.assert_equal(status(k, v), 200, v);
+			for (let v in [ '300', '300s', '5m', '3h', '7d', '1w', 'infinite' ]) t.assert_equal(status(k, v), 200, v);
 			for (let v in [ '3H', '1y', '1.5h', 'forever', '-1', 'm', '1h30m' ])
 				t.assert_equal(status(k, v), k + ' invalid_format', v);
 		}
@@ -628,6 +634,19 @@ t.describe('dhcp.servers settings of the router advertisements and DHCPv6 of odh
 		t.assert_equal(status({}, { ra_maxinterval: 0, ra_mininterval: 20 }), 200);
 		t.assert_equal(status({ ra_mininterval: '20' }, { ra_maxinterval: 60 }), 200);
 		t.assert_equal(status({ ra_maxinterval: '60' }, { leasetime: '1h' }), 200);
+		t.assert_equal(status({ ra_maxinterval: '100', ra_mininterval: '0x20' }, { leasetime: '1h' }), 200);
+	});
+
+	t.it('needs a valid lifetime that is not below the shortest interval, to which odhcpd lowers the longest one', () => {
+		let status = (uci, body) => { let r = h.patch(stored(uci), ctx, 'lan', body); return r.body?.errors?.[0]?.field ?? r.status; };
+		for (let v in [ '1m', '199', '0' ]) t.assert_equal(status({}, { max_valid_lifetime: v }), 'ra_mininterval', v);
+		for (let v in [ '200', '4m', '1h', 'infinite' ]) t.assert_equal(status({}, { max_valid_lifetime: v }), 200, v);
+		t.assert_equal(status({}, { max_valid_lifetime: '1m', ra_mininterval: 61 }), 'max_valid_lifetime');
+		// odhcpd raises a lifetime to 60 seconds, and lowers the interval to 3/4 of ra_maxinterval.
+		t.assert_equal(status({}, { max_valid_lifetime: '1s', ra_mininterval: 60 }), 200);
+		t.assert_equal(status({}, { max_valid_lifetime: '1m', ra_mininterval: 500, ra_maxinterval: 80 }), 200);
+		t.assert_equal(status({ max_valid_lifetime: '1m', ra_mininterval: '30' }, { ra_mininterval: null }), 'ra_mininterval');
+		t.assert_equal(status({ max_valid_lifetime: '1m' }, { leasetime: '1h' }), 200);
 	});
 
 	t.it('refuses an ntp entry for which odhcpd drops the interface, in each spelling', () => {
@@ -639,7 +658,8 @@ t.describe('dhcp.servers settings of the router advertisements and DHCPv6 of odh
 	t.it('refuses a dnr entry without a priority or a name, or with a parameter without a name', () => {
 		let status = (v) => { let r = h.patch(stored({}), ctx, 'lan', { dnr: [ v ] }); return r.body?.errors?.[0]?.field ?? r.status; };
 		for (let v in [ '', '100', 'dns.example.com 2001:db8::53', '0 dns.example.com', '65536 dns.example.com', '99999 dns.example.com', '100 dns.example.com 2001:db8::53 =',
-		                '100 dns.example.com 2001:db8::53 port=853 =853' ])
+		                '100 dns.example.com 2001:db8::53 port=853 =853', "100 dns.example.com 192.0.2.1 \x0b=",
+		                "100 dns.example.com 192.0.2.1 a\x0c=", "100 dns.example.com 192.0.2.1 a\r=" ])
 			t.assert_equal(status(v), 'dnr[0]', v);
 		for (let v in [ '1 dns.example.com', '065535 dns.example.com', '9999 dns.example.com', '100 dns.example.com 192.0.2.53', '100  dns.example.com. 2001:db8::53 _lifetime=0 no-default-alpn' ])
 			t.assert_equal(status(v), 200, v);

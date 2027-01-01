@@ -173,6 +173,7 @@ const WNM_FLAGS = [ "bss_transition", "wnm_sleep_mode", "wnm_sleep_mode_no_keys"
 const SA_QUERY_TIMEOUTS = [ "ieee80211w_max_timeout", "ieee80211w_retry_timeout" ];
 const UINT32_MAX = 4294967295;
 const TZ_PATTERN = "^.{4,255}$";
+const TZ_RULE = "must be 4 to 255 bytes long";
 
 function fromUci(section, conn) {
 	let anonymous = !!section['.anonymous'];
@@ -270,34 +271,49 @@ function toUci(json) {
 	return out;
 }
 
-// What breaks the daemon for a combination of fields. validate() drops an error that the stored
-// section already has, so a write that touches none of the fields passes.
+// The modes of supplicant.uc that turn management frame protection on, whatever ieee80211w holds.
+const PMF_ENCRYPTION = { "owe": true, "sae": true, "sae-mixed": true, "sae-compat": true, "wpa3": true, "wpa3-mixed": true, "wpa3-192": true };
+
+// What breaks the daemon for a combination of fields, `live` while the daemon reads it with the radio on.
 function combination_errors(json, conn) {
 	let errs = [];
-	let mode = json.mode ?? "ap";
+	let mode = json.mode ?? "ap", base = base_encryption(json.encryption);
 	if (!exists(MODE_DAEMON, mode)) return errs;
 	let daemon = MODE_DAEMON[mode];
 	let lacks = (feature) => conn != null && conn.daemon_feature(daemon, feature) === false;
+	let on = json.mode != null && json.disabled !== true;
+	let err = (field, live, message) => push(errs, { field, code: "conflict", message, live });
 
 	for (let f in WNM_FLAGS)
 		if (json[f] && mode == "ap" && lacks("eap"))
-			push(errs, { field: f, code: "conflict",
-			             message: "needs the full hostapd: the hostapd of this router is built without it, and refuses its whole config for the option" });
+			err(f, on, "needs the full hostapd: the hostapd of this router is built without it, and refuses its whole config for the option");
+	// ap.uc writes ocv only from WPA2 up.
+	let reads_ocv = on && (mode != "ap" || !BELOW_WPA2[base]);
 	if (json.ocv && lacks("ocv"))
-		push(errs, { field: "ocv", code: "conflict",
-		             message: sprintf("needs a %s built with OCV: the one of this router refuses its whole config for the option", daemon) });
+		err("ocv", reads_ocv, sprintf("needs a %s built with OCV: the one of this router refuses its whole config for the option", daemon));
+	else if (json.ocv && json.ieee80211w === 0 && (mode in [ "sta", "adhoc" ]) && !PMF_ENCRYPTION[base])
+		err("ocv", reads_ocv, sprintf("must be 0 while ieee80211w is 0 in mode %s: wpa_supplicant refuses its whole config for OCV without management frame protection", mode));
 	if (json.ocv == 2 && mode != "ap")
-		push(errs, { field: "ocv", code: "conflict",
+		push(errs, { field: "ocv", code: "conflict", live: false, luci: true,
 		             message: "must not be 2 outside mode ap: only an access point has the workaround mode" });
 	return errs;
+}
+
+function timeout_errors(json) {
+	return map(filter(SA_QUERY_TIMEOUTS, (f) => type(json[f]) == "int" && (json[f] < 1 || json[f] > UINT32_MAX)),
+	           (f) => ({ field: f, code: "out_of_range",
+	                     message: sprintf("must be 1 to %d: wifi-scripts stops the setup of the radio for another value", UINT32_MAX) }));
 }
 
 function validate(json, conn, id, delta) {
 	let errs = combination_errors(json, conn);
 	if (length(errs) > 0 && id != null) {
+		// A write that leaves a stored value as it is passes, unless it makes the daemon read the value.
 		let stored = conn.uci_get("wireless", id);
-		let old = stored ? map(combination_errors(fromUci(stored, null), conn), (e) => e.field) : [];
-		errs = filter(errs, (e) => !(e.field in old));
+		let view = stored ? fromUci(stored, null) : {};
+		let old = stored ? combination_errors(view, conn) : [];
+		errs = filter(errs, (e) => json[e.field] !== view[e.field]
+		              || !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
 	}
 
 	values.require_present(errs, json, "device");
@@ -411,10 +427,10 @@ function rules(json, radio_on, conn) {
 	if (type(rd) == "int" && (rd < 1000 || rd > 65535))
 		err("reassociation_deadline", "out_of_range", "must be 1000 to 65535: wifi-scripts stops the setup of the radio for another value",
 		    on && (mode in [ "ap", "sta", "adhoc", "mesh" ]));
-	for (let f in SA_QUERY_TIMEOUTS)
-		if (type(json[f]) == "int" && (json[f] < 1 || json[f] > UINT32_MAX))
-			err(f, "out_of_range", sprintf("must be 1 to %d: wifi-scripts stops the setup of the radio for another value", UINT32_MAX),
-			    on && (mode in [ "ap", "sta", "adhoc", "mesh" ]));
+	// A disabled SSID stops no radio, so a write can keep the value there, or disable the SSID with it.
+	if (json.disabled !== true)
+		for (let e in timeout_errors(json))
+			err(e.field, e.code, e.message, on && (mode in [ "ap", "sta", "adhoc", "mesh" ]));
 	if (type(json.r0_key_lifetime) == "int" && json.r0_key_lifetime < 0)
 		err("r0_key_lifetime", "out_of_range", "must be at least 0", on && r.key_holders);
 
@@ -463,16 +479,40 @@ function radios(device) {
 	return words(device) ?? [];
 }
 
-function validate_new(json, conn) {
-	if (conn == null) return rules(json, true);
+function radio_on(json, conn) {
+	if (conn == null) return true;
 	let enabled = {};
 	conn.uci_foreach("wireless", "wifi-device", function(s) {
 		if (!platform_bool(s.disabled, false) && type(s.type) == "string" && s.type != "") enabled[s['.name']] = true;
 	});
-	return rules(json, length(filter(radios(json.device), (r) => enabled[r])) > 0, conn);
+	return length(filter(radios(json.device), (r) => enabled[r])) > 0;
 }
 
-const FULL_HOSTAPD = "It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI";
+function validate_new(json, conn) {
+	return rules(json, radio_on(json, conn), conn);
+}
+
+// The stored values that stop the daemon or the radio, and that block no write which leaves them as
+// they are.
+function sweep_errors(section, conn) {
+	let json = fromUci(section, null);
+	let radio = radio_on(json, conn);
+	let on = radio && json.disabled !== true;
+	let errs = map(filter(combination_errors(json, conn), (e) => !e.luci), (e) => ({ ...e, live: e.live && radio }));
+	if (json.disabled === true)
+		for (let e in timeout_errors(json)) push(errs, { ...e, live: false });
+	if (type(json.time_zone) == "string" && !values.whole_match(json.time_zone, regexp(TZ_PATTERN)))
+		push(errs, { field: "time_zone", code: "invalid_format", message: TZ_RULE + ": hostapd refuses its whole config for another length",
+		             live: on && json.mode == "ap" });
+	for (let f, valid in { time_advertisement: [ 0, 2 ], ieee80211w: [ 0, 1, 2 ] })
+		if (json[f] != null && !(json[f] in valid))
+			push(errs, { field: f, code: "not_in_enum",
+			             message: sprintf("must be one of %s: wifi-scripts stops the setup of the radio for another value", join(", ", valid)),
+			             live: on && (json.mode in [ "ap", "sta", "adhoc", "mesh" ]) });
+	return errs;
+}
+
+const FULL_HOSTAPD = "It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI.";
 
 return {
 	package: "wireless",
@@ -482,6 +522,8 @@ return {
 	toUci: toUci,
 	validate: validate,
 	validate_new: validate_new,
+	sweep_errors: sweep_errors,
+	combination_errors: combination_errors,
 	rules: rules,
 	radios: radios,
 	openapi_singular: "wireless interface",
@@ -559,11 +601,11 @@ return {
 		pmk_r1_push: { type: "boolean", default: false,
 		              description: "Push the PMK-R1 to the other key holders instead of waiting for them to pull it" },
 		ieee80211k: { type: "boolean", default: false,
-		              description: "802.11k radio resource measurement of an access point. It turns on the two reports below, unless one is set to false" },
-		rrm_neighbor_report: { "x-uapi-read-nullable": true, type: "boolean",
-		              description: "802.11k neighbor report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off" },
-		rrm_beacon_report: { "x-uapi-read-nullable": true, type: "boolean",
-		              description: "802.11k beacon report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off" },
+		              description: "802.11k radio resource measurement of an access point. It turns on the two reports below, unless one is set to false." },
+		rrm_neighbor_report: { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "boolean",
+		              description: "802.11k neighbor report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off." },
+		rrm_beacon_report: { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "boolean",
+		              description: "802.11k beacon report. Unset, it follows `ieee80211k`. True turns it on also with `ieee80211k` off." },
 		bss_transition: { type: "boolean", default: false,
 		              description: "802.11v BSS transition management, with which an access point asks a station to roam. " + FULL_HOSTAPD },
 		wnm_sleep_mode: { type: "boolean", default: false,
@@ -571,19 +613,19 @@ return {
 		wnm_sleep_mode_no_keys: { type: "boolean", default: false,
 		              description: "Send no group key in the answer that ends a WNM sleep, a workaround for stations that take a key reinstallation there. It matters only with `wnm_sleep_mode`. " + FULL_HOSTAPD },
 		time_advertisement: { type: "integer", default: 0, "x-uapi-write": { enum: [ 0, 2 ] },
-		              description: "802.11v time advertisement in management frames: 0 off, 2 the UTC time. A read gives the number that wifi-scripts reads from the stored text. wifi-scripts stops the setup of the radio for a value other than 0 and 2" },
-		time_zone:  { type: [ "string", "null" ], "x-uapi-write": { pattern: TZ_PATTERN, "x-uapi-pattern-message": "must be 4 to 255 bytes long" },
-		              description: "Local time zone that the access point advertises, as a POSIX TZ string such as `CET-1CEST,M3.5.0,M10.5.0/3`. LuCI shows it with `time_advertisement` 2. A write takes 4 to 255 bytes, the lengths that hostapd takes, so `UTC` is refused and `UTC0` is not" },
+		              description: "802.11v time advertisement in management frames: 0 off, 2 the UTC time. A read gives the number that wifi-scripts reads from the stored text. wifi-scripts stops the setup of the radio for a value other than 0 and 2." },
+		time_zone:  { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { pattern: TZ_PATTERN, "x-uapi-pattern-message": TZ_RULE },
+		              description: "Local time zone that the access point advertises, as a POSIX TZ string such as `CET-1CEST,M3.5.0,M10.5.0/3`. LuCI shows it with `time_advertisement` 2. A write takes 4 to 255 bytes, the lengths that hostapd takes, so `UTC` is refused and `UTC0` is not." },
 		proxy_arp:  { type: "boolean", default: false,
 		              description: "802.11v proxy ARP: the access point answers ARP requests for its stations, which can then stay asleep. The ucode wifi-scripts also turn station isolation on with it, whatever `isolate` holds. " + FULL_HOSTAPD },
-		ieee80211w: { type: [ "integer", "null" ], "x-uapi-write": { enum: [ 0, 1, 2, null ] },
-		              description: "802.11w management frame protection: 0 off, 1 optional, 2 required. It needs WPA2 or later. Unset, wifi-scripts takes 2 with sae, owe, wpa3 and wpa3-192, 1 with sae-mixed and wpa3-mixed, and 1 on an access point with an EHT `htmode`, except with sae-compat. It takes 0 otherwise. The ucode wifi-scripts take 2 where that is the default, and for each access point on 6 GHz, whatever is stored. A read gives the stored number, and wifi-scripts stops the setup of the radio for one outside 0 to 2" },
+		ieee80211w: { type: [ "integer", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { enum: [ 0, 1, 2, null ] },
+		              description: "802.11w management frame protection: 0 off, 1 optional, 2 required. It needs WPA2 or later. Unset, wifi-scripts takes 2 with sae, owe, wpa3 and wpa3-192, 1 with sae-mixed and wpa3-mixed, and 1 on an access point with an EHT `htmode`, except with sae-compat. It takes 0 otherwise. The ucode wifi-scripts take 2 where that is the default, and for each access point on 6 GHz, whatever is stored. A read gives the stored number, and wifi-scripts stops the setup of the radio for one outside 0 to 2." },
 		ieee80211w_max_timeout: { type: "integer", default: 1000, "x-uapi-write": { minimum: 1, maximum: UINT32_MAX },
-		              description: "802.11w association SA query maximum timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection" },
+		              description: "802.11w association SA query maximum timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection. A write then refuses it, but passes on a disabled SSID." },
 		ieee80211w_retry_timeout: { type: "integer", default: 201, "x-uapi-write": { minimum: 1, maximum: UINT32_MAX },
-		              description: "802.11w association SA query retry timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection" },
+		              description: "802.11w association SA query retry timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection. A write then refuses it, but passes on a disabled SSID." },
 		ocv:        { type: "integer", default: 0, "x-uapi-write": { enum: [ 0, 1, 2 ] },
-		              description: "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, and refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV" },
+		              description: "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV, and refuses them in mode sta and adhoc while `ieee80211w` is 0, unless the encryption turns the protection on." },
 		r0kh:       { type: "array", items: { type: "string", "x-uapi-write": { maxLength: LINE_MAX } }, writeOnly: true,
 		              description: "802.11r R0 key holders as `<MAC>,<NAS id>,<key>` entries, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored entries, and an empty list removes them. An entry takes no newline and at most 1024 bytes, and while hostapd reads the lists, the form that hostapd parses. Unset with ft_psk_generate_local off, wifi-scripts derives one entry from the mobility domain and the key" },
 		has_r0kh:   { type: "boolean", readOnly: true,

@@ -1496,7 +1496,11 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 			let c = box(MINI, { [f]: '1' });
 			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, 'stored ' + f);
 			t.assert_equal(ifaces.replace(c, ctx, 'w1', ifaces.get_one(c, ctx, 'w1').body).status, 200, 'PUT of the read with ' + f);
-			t.assert_deep_equal(ifaces.sweep(c), [], f);
+			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code ]), [ [ f, 'conflict' ] ], f);
+			for (let was in [ { disabled: '1' }, { mode: null } ])
+				t.assert_deep_equal(fields(ifaces.patch(box(MINI, { [f]: '1', ...was }), ctx, 'w1', { mode: 'ap', disabled: false })),
+				                    [ [ f, 'conflict' ] ], sprintf("%s %J", f, was));
+			t.assert_equal(ifaces.patch(box(MINI, { [f]: '1', disabled: '1' }), ctx, 'w1', { ssid: 'other' }).status, 200, f);
 			t.assert_deep_equal(fields(ifaces.patch(box(MINI, { mode: 'sta', [f]: '1' }), ctx, 'w1', { mode: 'ap' })), [ [ f, 'conflict' ] ], f);
 		}
 	});
@@ -1511,5 +1515,51 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 			                    p[0] == 'ap' ? [] : [ [ 'ocv', 'conflict' ] ], p[0]);
 		}
 		t.assert_equal(ifaces.patch(box(FULL, { mode: 'sta', ocv: '2' }), ctx, 'w1', { ssid: 'other' }).status, 200);
+		// ap.uc writes the option only from WPA2 up.
+		let c = box(MINI, { ocv: '1' });
+		t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { encryption: 'psk2', key: 'correcthorse' })), [ [ 'ocv', 'conflict' ] ]);
+	});
+
+	t.it('ocv needs management frame protection in wpa_supplicant', () => {
+		for (let mode in [ 'sta', 'adhoc' ])
+			for (let encryption in [ 'none', 'psk2', 'psk-mixed+ccmp', 'wpa2' ]) {
+				let sec = { mode, encryption, key: 'correcthorse' };
+				let conflict = [ [ 'ocv', 'conflict' ] ];
+				t.assert_deep_equal(fields(ifaces.patch(box(FULL, sec), ctx, 'w1', { ocv: 1, ieee80211w: 0 })), conflict, encryption);
+				t.assert_deep_equal(fields(ifaces.patch(box(FULL, { ...sec, ieee80211w: '0' }), ctx, 'w1', { ocv: 1 })), conflict, encryption);
+				t.assert_deep_equal(fields(ifaces.patch(box(FULL, { ...sec, ocv: '1' }), ctx, 'w1', { ieee80211w: 0 })), conflict, encryption);
+				t.assert_equal(ifaces.patch(box(FULL, sec), ctx, 'w1', { ocv: 1 }).status, 200, encryption);
+			}
+		for (let p in [ [ 'sta', 'sae' ], [ 'sta', 'sae-mixed' ], [ 'ap', 'psk2' ] ])
+			t.assert_equal(ifaces.patch(box(FULL, { mode: p[0], encryption: p[1], key: 'correcthorse' }), ctx, 'w1', { ocv: 1, ieee80211w: 0 }).status, 200, p[1]);
+	});
+
+	t.it('a radio does not come on with an option that the hostapd lacks, unless its SSID is off', () => {
+		let radios = handler.make(widev, { tx });
+		for (let p in [ [ MINI, {}, 422 ], [ FULL, {}, 200 ], [ MINI, { disabled: '1' }, 200 ] ]) {
+			let c = box(p[0], { bss_transition: '1', ...p[1] });
+			c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g', disabled: '1' };
+			t.assert_equal(ifaces.sweep(c)[0]?.errors?.[0]?.live, p[0] == MINI ? false : null);
+			t.assert_equal(radios.patch(c, ctx, 'radio0', { disabled: false }).status, p[2], sprintf("%J", p[1]));
+		}
+	});
+
+	t.it('a stored timeout out of range blocks no write of a disabled SSID, and the write that disables it', () => {
+		for (let f in [ 'ieee80211w_max_timeout', 'ieee80211w_retry_timeout' ]) {
+			t.assert_equal(ifaces.patch(box(FULL, { [f]: '0' }), ctx, 'w1', { disabled: true }).status, 200, f);
+			let c = box(FULL, { [f]: '0', disabled: '1' });
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, f);
+			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code, e.live ]), [ [ f, 'out_of_range', false ] ]);
+			t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { disabled: false })), [ [ f, 'out_of_range' ] ], f);
+		}
+	});
+
+	t.it('the sweep lists a stored value that stops the radio or hostapd, and a write can leave it', () => {
+		for (let p in [ [ 'time_zone', 'UTC', 'invalid_format' ], [ 'time_advertisement', '1', 'not_in_enum' ], [ 'ieee80211w', '3', 'not_in_enum' ] ]) {
+			let c = box(FULL, { [p[0]]: p[1] });
+			c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g' };
+			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code, e.live ]), [ [ p[0], p[2], true ] ], p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, p[0]);
+		}
 	});
 });

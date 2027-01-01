@@ -851,7 +851,9 @@ function nft_overflows(limit, burst) {
 // takes only as an integer: `0x10` and `1e3` are 16 and 1000, and `16.5` stops the load.
 function fw_burst(v) {
 	let n = (type(v) == "string") ? "" + (+v) : "";
-	return match(n, /^-?[0-9]+$/) ? int(n) : null;
+	let burst = match(n, /^-?[0-9]+$/) ? int(n) : null;
+	// int() gives NaN past int64.
+	return (burst == burst) ? burst : null;
 }
 
 // fw4 prints the rate into the ruleset, and nft refuses all of it for a rate of 0. That happens only
@@ -898,9 +900,9 @@ function match_limit_errors(errs, json, conn, id, delta, partial) {
 
 function match_limit_schema(section) {
 	return {
-		limit: { type: ["string", "null"],
+		limit: { type: ["string", "null"], "x-uapi-clear-on-omit": true,
 		         description: sprintf("How many packets this %s matches at most, %s A leading '!' matches only the packets above the rate. The packets that it does not match go on to the next rules.", section, LIMIT_FORM) },
-		limit_burst: { type: ["integer", "null"], "x-uapi-write": { minimum: 0, maximum: 4294967295 },
+		limit_burst: { type: ["integer", "null"], "x-uapi-clear-on-omit": true, "x-uapi-write": { minimum: 0, maximum: 4294967295 },
 		               description: "How many packets above `limit` match in a burst. Unset or 0, nft applies 5. It has no effect without `limit`. A read gives the number as fw4 parses it, so `0x10` reads 16. A stored value that is no integer reads null, and it is an error where it stops fw4 or nft." },
 	};
 }
@@ -933,12 +935,12 @@ function fw_log_errors(errs, json, conn, id) {
 }
 
 function log_schema(section, off) {
-	return { type: ["string", "null"], "x-uapi-write": { maxLength: LOG_PREFIX_MAX },
-	         description: sprintf("Log the packets that this %s matches. 1, on, true or yes log with the name of the %s as the prefix, and LuCI writes 1. 0, off, false or no do not log%s. Any other value is the prefix itself, of at most %d bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.", section, section, off ?? "", LOG_PREFIX_MAX) };
+	return { type: ["string", "null"], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: LOG_PREFIX_MAX },
+	         description: sprintf("Log the packets that this %s matches, as a string. `1`, `on`, `true` or `yes` log with the name of the %s as the prefix, and LuCI writes `1`. `0`, `off`, `false` or `no` do not log%s. Any other value is the prefix itself, of at most %d bytes and without a `$`, except before a digit, because nft would refuse the whole ruleset. A stored list reads null and is an error, because fw4 then skips the section.", section, section, off ?? "", LOG_PREFIX_MAX) };
 }
 
 function log_limit_schema(section) {
-	return { type: ["string", "null"],
+	return { type: ["string", "null"], "x-uapi-clear-on-omit": true,
 	         description: sprintf("The most log messages of this %s, %s Unset, fw4 applies the `log_limit` of its zone, if there is one. It has no effect without `log`.", section, LIMIT_FORM) };
 }
 
@@ -1025,10 +1027,10 @@ function schedule_schema() {
 	let date = "a date as YYYY-MM-DD, from 1970 to 2038, or with a time as YYYY-MM-DDThh:mm:ss. The parts at the end are optional, and a missing one counts as the first month or day, or as 0.";
 	let time = "a time of the day as hh:mm:ss, where the seconds and the minutes are optional.";
 	return {
-		start_date: { type: ["string", "null"], description: "Match from this moment on, " + date },
-		stop_date:  { type: ["string", "null"], description: "Match up to this moment, " + date + " It must not be before `start_date`." },
-		start_time: { type: ["string", "null"], description: "Match each day from this time on, " + time },
-		stop_time:  { type: ["string", "null"], description: "Match each day up to this time, " + time + " When it is before `start_time`, the match runs over midnight." },
+		start_date: { type: ["string", "null"], "x-uapi-clear-on-omit": true, description: "Match from this moment on, " + date },
+		stop_date:  { type: ["string", "null"], "x-uapi-clear-on-omit": true, description: "Match up to this moment, " + date + " It must not be before `start_date`." },
+		start_time: { type: ["string", "null"], "x-uapi-clear-on-omit": true, description: "Match each day from this time on, " + time },
+		stop_time:  { type: ["string", "null"], "x-uapi-clear-on-omit": true, description: "Match each day up to this time, " + time + " When it is before `start_time`, the match runs over midnight." },
 		weekdays:   { type: ["array", "null"], items: { type: "string", enum: WEEKDAYS },
 		              description: "Match on these days only, and on every day when unset. A stored negated value, such as `! Sat Sun`, reads as the days that it leaves." },
 		utc_time:   { "x-uapi-read-nullable": true, type: "boolean", default: false,
