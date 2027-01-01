@@ -250,6 +250,29 @@ r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/
 echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH that clears the options: $r"
 [ -z "$($SSH "uci show wireless.$nid" | grep -E 'ieee80211[kw]|rrm_|bss_transition')" ] || fail "a null did not remove the options"
 
+echo "--- a RADIUS server and its secret reach hostapd's config, and a new server does not get the secret ---"
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" -d '{"encryption":"wpa2"}')
+echo "$r" | tail -1 | grep -q '^422$' || fail "an EAP access point without a RADIUS server expected 422: $r"
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" \
+	-d '{"encryption":"wpa2","auth_server":["192.0.2.1"],"auth_secret":"radsecret"}')
+echo "$r" | tail -1 | grep -q "^$want$" || fail "PATCH of the RADIUS server expected $want: $r"
+if [ "$want" = 200 ]; then
+	echo "$r" | sed '$d' | jq -e '.has_auth_secret and (has("auth_secret") | not) and .auth_server == ["192.0.2.1"]' >/dev/null \
+		|| fail "the read showed the secret or lost the server: $r"
+	if [ "$daemon" = 1 ]; then
+		for l in auth_server_addr=192.0.2.1 auth_server_port=1812 auth_server_shared_secret=radsecret; do
+			wait_for "hostapd did not get $l" "hapd_conf $l"
+		done
+	fi
+	r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" -d '{"auth_server":["192.0.2.2"]}')
+	echo "$r" | sed '$d' | jq -e '.has_auth_secret == false' >/dev/null || fail "the new server got the stored secret: $r"
+	[ -z "$($SSH "uci -q get wireless.$nid.auth_secret")" ] || fail "the secret of the old server is still stored"
+	r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" -d '{"encryption":"psk2","auth_server":null}')
+	echo "$r" | tail -1 | grep -q '^200$' || fail "PATCH that removes the RADIUS server: $r"
+fi
+r=$(call -X PATCH -H 'Content-Type: application/json' "$URL/wireless/interfaces/$nid" -d '{"auth_server":["radius.lan"]}')
+echo "$r" | tail -1 | grep -q '^422$' || fail "a RADIUS server by name expected 422: $r"
+
 # netifd sets up no SSID of a disabled radio, so a stored value that wifi-scripts refuses is dormant
 # there, and the write that turns the radio on is the one that makes the daemon read it.
 echo "--- a radio does not come on while an enabled SSID of it holds a value that wifi-scripts refuses ---"

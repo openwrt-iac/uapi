@@ -63,10 +63,10 @@ function ssid_errors(conn, radio) {
 	let out = [];
 	conn.uci_foreach("wireless", "wifi-iface", function(s) {
 		if (index(wiface.radios(s.device), radio) < 0) return;
-		let view = wiface.fromUci(s, null);
+		let view = wiface.fromUci(s, null), options = wiface.stored_options(s);
 		for (let k, p in wiface.schema_properties)
-			if (p.writeOnly && s[k] != null) view[k] = s[k];
-		let errs = [ ...wiface.rules(view, true, conn), ...wiface.combination_errors(view, conn) ];
+			if (p.writeOnly && options[k] != null) view[k] = options[k];
+		let errs = [ ...wiface.rules(view, true, conn), ...wiface.stored_errors(s, conn) ];
 		let fields = uniq(map(filter(errs, (e) => e.live), (e) => e.field));
 		if (length(fields) > 0) push(out, sprintf("%s (%s)", s['.name'], join(", ", fields)));
 	});

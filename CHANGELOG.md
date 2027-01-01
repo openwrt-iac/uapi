@@ -6,6 +6,32 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`wireless/interfaces` models 802.1X.** An access point has the RADIUS
+  servers (`auth_server`, `auth_port`, `auth_secret`, `acct_server`,
+  `acct_port`, `acct_secret`), `dynamic_vlan`, and `dae_client`, `dae_port` and
+  `dae_secret`. A station has `eap_type`, `auth`, `identity`,
+  `anonymous_identity`, `password`, `ca_cert`, `ca_cert_usesystem`,
+  `client_cert`, `private_key`, `private_key_passwd`, `subject_match`,
+  `altsubject_match`, `domain_match` and `domain_suffix_match`. The three
+  secrets, `password` and `private_key_passwd` are write-only, with `has_*`
+  flags. A write that changes a server without its secret removes the stored
+  secret, and so does one that changes `mode`, `ssid`, `eap_type`, `auth`, an
+  identity or a certificate check, or turns EAP on, without `password` for the
+  stored password. A write that sets an EAP encryption no longer needs `key`
+  when the section holds `auth_secret` or, on a station, `eap_type`. (#538)
+
+### Changed
+
+- **`wireless/interfaces` refuses a RADIUS setup that takes the radio down.**
+  Under the broken-state carve-out of `docs/versioning.md`, a write that leaves
+  an enabled EAP access point without `auth_server` now answers 422 `required`,
+  where 4.2 took it with a `key` alone. A section that already had none still
+  takes other writes. An access point on which uci holds a host name for
+  `auth_server`, `acct_server` or `dae_client` answers 422 `invalid_format` to a
+  write that keeps it. hostapd refuses its whole config in each case. (#538)
+
 ## [4.2.0] - 2027-01-01
 
 The API models more of what LuCI shows for the firewall, DHCP, DNS and Wi-Fi. A

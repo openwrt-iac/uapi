@@ -175,7 +175,42 @@ const UINT32_MAX = 4294967295;
 const TZ_PATTERN = "^.{4,255}$";
 const TZ_RULE = "must be 4 to 255 bytes long";
 
+const RADIUS_SERVERS = [ "auth_server", "acct_server" ];
+const HOSTAPD_SECRETS = [ "auth_secret", "acct_secret", "dae_secret" ];
+// supplicant.uc writes these for a station of any encryption, not only for an EAP one.
+const STA_EAP_TEXTS = [ "identity", "anonymous_identity", "password", "ca_cert", "client_cert",
+                        "private_key", "private_key_passwd", "subject_match" ];
+const STA_EAP_LISTS = [ "altsubject_match", "domain_match", "domain_suffix_match" ];
+// wpa_supplicant cuts a network line at the 2000 bytes of its buffer and skips the rest.
+// supplicant.uc doubles a text with a non-ASCII byte, which it writes as hex.
+const STA_TEXT_MAX = 512;
+// What decides which server gets the password of a station, or how the station checks that server. A
+// roaming network such as eduroam picks the server from the realm of the outer identity, which is
+// `identity` while `anonymous_identity` is unset.
+const STA_SERVER_FIELDS = [ "mode", "ssid", "eap_type", "auth", "identity", "anonymous_identity", "ca_cert", "ca_cert_usesystem",
+                            "subject_match", ...STA_EAP_LISTS ];
+const EAP_TYPES = [ "tls", "ttls", "peap", "fast" ];
+const INNER_AUTHS = [ "PAP", "CHAP", "MSCHAP", "MSCHAPV2", "EAP-GTC", "EAP-MD5", "EAP-MSCHAPV2", "EAP-TLS" ];
+
+// wireless.wifi-iface.json names these options twice, and validate.uc moves the value of the alias over
+// the other name. For the private key the alias is not the name that LuCI writes, and for the rest it is.
+const ALIASES_OVER = { priv_key: "private_key", priv_key_pwd: "private_key_passwd" };
+const OTHER_NAMES = {
+	...ALIASES_OVER,
+	auth_server_addr: "auth_server", auth_server_port: "auth_port", auth_server_shared_secret: "auth_secret",
+	acct_server_addr: "acct_server", acct_server_port: "acct_port", acct_server_shared_secret: "acct_secret",
+	radius_das_client: "dae_client", radius_das_port: "dae_port", radius_das_secret: "dae_secret",
+	assoc_sa_query_max_timeout: "ieee80211w_max_timeout", assoc_sa_query_retry_timeout: "ieee80211w_retry_timeout",
+};
+function stored_options(section) {
+	let out = { ...section };
+	for (let other, opt in OTHER_NAMES)
+		if (section[other] != null && (ALIASES_OVER[other] || section[opt] == null)) out[opt] = section[other];
+	return out;
+}
+
 function fromUci(section, conn) {
+	section = stored_options(section);
 	let anonymous = !!section['.anonymous'];
 	return {
 		id: section['.name'],
@@ -218,6 +253,30 @@ function fromUci(section, conn) {
 		ieee80211w_max_timeout: ucode_int(section.ieee80211w_max_timeout) ?? 1000,
 		ieee80211w_retry_timeout: ucode_int(section.ieee80211w_retry_timeout) ?? 201,
 		ocv: ucode_int(section.ocv) ?? 0,
+		auth_server: words(section.auth_server),
+		auth_port: ucode_int(section.auth_port) ?? 1812,
+		has_auth_secret: (section.auth_secret != null && section.auth_secret != ""),
+		acct_server: words(section.acct_server),
+		acct_port: ucode_int(section.acct_port) ?? 1813,
+		has_acct_secret: (section.acct_secret != null && section.acct_secret != ""),
+		dynamic_vlan: ucode_int(section.dynamic_vlan) ?? 0,
+		dae_client: joined(section.dae_client),
+		dae_port: ucode_int(section.dae_port) ?? 3799,
+		has_dae_secret: (section.dae_secret != null && section.dae_secret != ""),
+		eap_type: joined(section.eap_type),
+		auth: joined(section.auth),
+		identity: joined(section.identity),
+		anonymous_identity: joined(section.anonymous_identity),
+		has_password: (section.password != null && section.password != ""),
+		ca_cert: joined(section.ca_cert),
+		ca_cert_usesystem: platform_bool(section.ca_cert_usesystem, false),
+		client_cert: joined(section.client_cert),
+		private_key: joined(section.private_key),
+		has_private_key_passwd: (section.private_key_passwd != null && section.private_key_passwd != ""),
+		subject_match: joined(section.subject_match),
+		altsubject_match: words(section.altsubject_match),
+		domain_match: words(section.domain_match),
+		domain_suffix_match: words(section.domain_suffix_match),
 		// Each r0kh and r1kh entry ends with the key that the key holders share, so the
 		// lists are write-only like `key`, and a PUT of the read keeps them.
 		has_r0kh: section.r0kh != null,
@@ -268,33 +327,85 @@ function toUci(json) {
 	for (let f in [ "ieee80211w", ...SA_QUERY_TIMEOUTS ])
 		if (json[f] != null) out[f] = "" + json[f];
 	if (json.ocv) out.ocv = "" + json.ocv;
+	for (let f in RADIUS_SERVERS)
+		if (json[f] != null) out[f] = one(json[f]);
+	for (let f in [ "auth_port", "acct_port", "dae_port" ])
+		if (json[f] != null) out[f] = "" + json[f];
+	if (json.dynamic_vlan) out.dynamic_vlan = "" + json.dynamic_vlan;
+	for (let f in [ "dae_client", "eap_type", "auth", ...HOSTAPD_SECRETS, ...STA_EAP_TEXTS, ...STA_EAP_LISTS ])
+		if (json[f] != null) out[f] = json[f];
+	if (json.ca_cert_usesystem) out.ca_cert_usesystem = "1";
 	return out;
+}
+
+function address_errors(json, eap_server) {
+	let errs = [];
+	// ap.uc writes no auth_server beside the EAP server inside hostapd.
+	let local = eap_server && EAP[base_encryption(json.encryption)];
+	for (let f in filter(RADIUS_SERVERS, (f) => type(json[f]) == "array" && !(local && f == "auth_server")))
+		for (let i = 0; i < length(json[f]); i++)
+			if (!values.is_valid_ip(json[f][i]))
+				push(errs, { field: sprintf("%s[%d]", f, i), code: "invalid_format",
+				             message: "must be an IP address: hostapd resolves no name, and refuses its whole config for one" });
+	if (json.dae_client != null && json.dae_client != "" && !values.is_valid_ip(json.dae_client))
+		push(errs, { field: "dae_client", code: "invalid_format",
+		             message: "must be one IP address: hostapd resolves no name, and refuses its whole config for one" });
+	return errs;
 }
 
 // The modes of supplicant.uc that turn management frame protection on, whatever ieee80211w holds.
 const PMF_ENCRYPTION = { "owe": true, "sae": true, "sae-mixed": true, "sae-compat": true, "wpa3": true, "wpa3-mixed": true, "wpa3-192": true };
 
 // What breaks the daemon for a combination of fields, or for a stored value that the schema refuses in
-// a request (`unsendable`). `live` while the daemon reads it with the radio on.
-function combination_errors(json, conn) {
+// a request (`unsendable`). `live` while the daemon reads it with the radio on. The match lists are
+// judged as the one line that supplicant.uc joins them into.
+function combination_errors(json, conn, eap_server) {
 	let errs = [];
 	let mode = json.mode ?? "ap", base = base_encryption(json.encryption);
+	let on = json.mode != null && json.disabled !== true;
+	let add = (field, code, live, message) => push(errs, { field, code, message, live });
+
+	if (on && mode == "ap" && EAP[base] && !eap_server && !(length(json.auth_server) > 0))
+		add("auth_server", "required", true,
+		    "is required on an enabled access point with an EAP encryption: hostapd refuses its whole config without a RADIUS server, and the radio stays down");
+	if (mode == "ap" && EAP[base] && !BELOW_WPA2[base] && json.ieee80211r === true && json.ft_psk_generate_local !== true
+	    && !(json.r0kh && json.r1kh) && !json.auth_secret && !json.key)
+		add("ieee80211r", "conflict", on,
+		    "needs auth_secret, key, or both r0kh and r1kh on an EAP access point: wifi-scripts cannot derive the key holders without one, and does not set the SSID up");
+	for (let f, server in { auth_secret: "auth_server", acct_secret: "acct_server", dae_secret: "dae_client" })
+		if (length(json[f]) > LINE_MAX)
+			add(f, "out_of_range", on && mode == "ap" && length(json[server]) > 0 && (f != "dae_secret" || !!EAP[base]), TOO_LONG);
+	for (let f in [ ...STA_EAP_TEXTS, ...STA_EAP_LISTS ]) {
+		let v = (type(json[f]) == "array") ? join(";", json[f]) : json[f];
+		if (type(v) != "string") continue;
+		let read = on && (mode in [ "sta", "adhoc", "mesh" ]);
+		if (length(v) > STA_TEXT_MAX)
+			add(f, "out_of_range", read,
+			    sprintf("must be at most %d bytes, a list with one byte more for each entry after the first: wpa_supplicant cuts a longer line of its config", STA_TEXT_MAX));
+		// supplicant.uc writes a text with such a byte as hex, which holds no comment.
+		if (match(v, STA_COMMENT_RE) && !match(v, /[^ -\x7f]/))
+			add(f, "invalid_format", read,
+			    "must not hold a # after an odd number of double quotes: wpa_supplicant reads the rest of the line as a comment");
+	}
+
 	if (!exists(MODE_DAEMON, mode)) return errs;
 	let daemon = MODE_DAEMON[mode];
 	let lacks = (feature) => conn != null && conn.daemon_feature(daemon, feature) === false;
-	let on = json.mode != null && json.disabled !== true;
-	let err = (field, live, message) => push(errs, { field, code: "conflict", message, live });
+	let err = (field, live, message) => add(field, "conflict", live, message);
 
 	let unsendable = (field, code, live, message) => push(errs, { field, code, message, live, unsendable: true });
 	if (type(json.time_zone) == "string" && !values.whole_match(json.time_zone, regexp(TZ_PATTERN)))
 		unsendable("time_zone", "invalid_format", on && mode == "ap", TZ_RULE + ": hostapd refuses its whole config for another length");
-	for (let f, valid in { time_advertisement: [ 0, 2 ], ieee80211w: [ 0, 1, 2 ] })
+	for (let f, valid in { time_advertisement: [ 0, 2 ], ieee80211w: [ 0, 1, 2 ], dynamic_vlan: [ 0, 1, 2 ] })
 		if (json[f] != null && !(json[f] in valid))
 			unsendable(f, "not_in_enum", on, sprintf("must be one of %s: wifi-scripts stops the setup of the radio for another value", join(", ", valid)));
 
 	for (let f in WNM_FLAGS)
 		if (json[f] && mode == "ap" && lacks("eap"))
 			err(f, on, "needs the full hostapd: the hostapd of this router is built without it, and refuses its whole config for the option");
+	for (let f in (mode == "ap") ? RADIUS_SERVERS : [ ...STA_EAP_TEXTS, ...STA_EAP_LISTS ])
+		if (length(json[f]) > 0 && lacks("eap"))
+			err(f, on, sprintf("needs a %s built with EAP: the one of this router refuses the option, and does not run the SSID", daemon));
 	// ap.uc writes ocv only from WPA2 up.
 	let reads_ocv = on && (mode != "ap" || !BELOW_WPA2[base]);
 	if (json.ocv && lacks("ocv"))
@@ -331,18 +442,31 @@ function radio_on(json, conn) {
 	return conn == null || length(enabled_radios(json, conn)) > 0;
 }
 
-function validate(json, conn, id, delta) {
-	let errs = combination_errors(json, conn);
-	if (id == null) errs = filter(errs, (e) => !e.unsendable);
-	if (length(errs) > 0 && id != null) {
+// uapi does not model eap_server, the EAP server inside hostapd.
+function stored_errors(section, conn) {
+	let options = stored_options(section), view = { ...fromUci(section, null) };
+	for (let f in [ ...HOSTAPD_SECRETS, "password", "private_key_passwd", "key", "r0kh", "r1kh" ]) view[f] = options[f];
+	return combination_errors(view, conn, platform_bool(section.eap_server, false));
+}
+
+function validate(json, conn, id, delta, partial) {
+	let stored = (id != null && conn != null) ? conn.uci_get("wireless", id) : null;
+	// A PUT removes a stored eap_server.
+	let had_server = platform_bool(stored?.eap_server, false), eap_server = had_server && partial !== false;
+	let errs = [ ...map(address_errors(json, eap_server), (e) => ({ ...e, live: false })),
+	             ...combination_errors(json, conn, eap_server) ];
+	if (stored == null) errs = filter(errs, (e) => !e.unsendable);
+	else if (length(errs) > 0) {
 		// A write that leaves a stored value as it is passes, unless it makes the daemon read the value.
-		let stored = conn.uci_get("wireless", id);
-		let view = stored ? fromUci(stored, null) : {};
-		let old = stored ? combination_errors(view, conn) : [];
+		let options = stored_options(stored), view = fromUci(stored, null);
+		let old = [ ...map(address_errors(view, had_server), (e) => ({ ...e, live: false })), ...stored_errors(stored, conn) ];
 		let new_radio = length(filter(enabled_radios(json, conn), (r) => !(r in radios(view.device)))) > 0;
-		errs = filter(errs, (e) => (json[e.field] !== view[e.field]) ? !e.unsendable
-		              : (e.live && new_radio)
-		                || !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
+		errs = filter(errs, function(e) {
+			let f = split(e.field, "[")[0];
+			if (sprintf("%J", json[f]) != sprintf("%J", exists(view, f) ? view[f] : options[f])) return !e.unsendable;
+			return (e.live && new_radio)
+				|| !length(filter(old, (o) => o.field == e.field && o.code == e.code && (o.live || !e.live)));
+		});
 	}
 
 	values.require_present(errs, json, "device");
@@ -358,12 +482,13 @@ function validate(json, conn, id, delta) {
 		             message: "unknown encryption value" });
 
 	// LuCI writes an EAP SSID without a key, since the RADIUS server holds the secret, so only a
-	// write that changes the encryption to an EAP mode needs one. A body that sends the stored
-	// encryption back changes nothing.
+	// write that changes the encryption to an EAP mode needs one, and only while the section holds
+	// neither the RADIUS secret of an access point nor the EAP method of a station. A body that sends
+	// the stored encryption back changes nothing.
 	let sent = (delta ?? json).encryption;
 	let needs_key = json.encryption != null && !NO_KEY_ENCRYPTION[json.encryption]
 	                && (!EAP[base_encryption(json.encryption)]
-	                    || (sent != null && (id == null || sent != (conn.uci_get("wireless", id, "encryption") ?? "none"))));
+	                    || (!((json.mode ?? "ap") == "ap" ? json.auth_secret : json.eap_type) && sent != null && (id == null || sent != (conn.uci_get("wireless", id, "encryption") ?? "none"))));
 	if (needs_key && (json.key == null || json.key == ""))
 		push(errs, { field: "key", code: "required",
 		             message: sprintf("is required when encryption is %J", json.encryption) });
@@ -474,6 +599,12 @@ function rules(json, radio_on, conn) {
 			err("r1_key_holder", "invalid_format", "must be 12 hex digits: hostapd refuses its whole config for another R1 key holder", on && r.key_holders);
 	}
 
+	// hostapd reads the servers on every access point, and dae_client only beside its secret with EAP.
+	let eap_server = conn != null && json.id != null && platform_bool(conn.uci_get("wireless", json.id, "eap_server"), false);
+	for (let e in (mode == "ap") ? address_errors(json, eap_server) : [])
+		if (e.field != "dae_client" || (EAP[base] && json.dae_secret))
+			err(e.field, e.code, e.message, on);
+
 	if (type(nasid) == "string") {
 		line("nasid", nasid, on && mode == "ap");
 		if (r.ft && length(nasid) > NASID_MAX)
@@ -511,7 +642,7 @@ function validate_new(json, conn) {
 function sweep_errors(section, conn) {
 	let json = fromUci(section, null);
 	let radio = radio_on(json, conn);
-	let errs = map(filter(combination_errors(json, conn), (e) => !e.luci),
+	let errs = map(filter(stored_errors(section, conn), (e) => !e.luci),
 	               (e) => ({ field: e.field, code: e.code, message: e.message, live: e.live && radio }));
 	if (json.disabled === true)
 		for (let e in timeout_errors(json)) push(errs, { ...e, live: false });
@@ -519,6 +650,21 @@ function sweep_errors(section, conn) {
 }
 
 const FULL_HOSTAPD = "It needs the full hostapd. A write that turns it on in mode ap answers `conflict` when the hostapd of the router is built without it, which `hostapd -veap` tells, as in LuCI.";
+
+const CLEAR_ON_SWITCH = { auth_server: [ "auth_secret" ], acct_server: [ "acct_secret" ], dae_client: [ "dae_secret" ] };
+for (let f in STA_SERVER_FIELDS) CLEAR_ON_SWITCH[f] = [ "password" ];
+// No server gets a password that is stored beside another encryption, so the change to EAP would give
+// it out. A change between two EAP modes gives it to the same server.
+function clear_on_switch(json, old) {
+	let eap = (v) => !!EAP[base_encryption(v.encryption)];
+	return (eap(json) && !eap(old)) ? { ...CLEAR_ON_SWITCH, encryption: [ "password" ] } : CLEAR_ON_SWITCH;
+}
+
+const SERVER_BUILD = "A write that sets it in mode ap answers `conflict` when the hostapd of the router is built without EAP, and so without RADIUS";
+const SERVER_SECRET = (server) => sprintf("A null, or a write that leaves it out, keeps the stored secret, and an empty string removes it. A write that changes `%s` removes it too, unless it sends the secret, so that a new server does not get the secret of the old one. At most %d bytes", server, LINE_MAX);
+const STA_VARIANT = "The shell wifi-scripts do not read the EAP options of a station with wpa3-mixed, and the ucode ones read them with every EAP mode";
+const STA_TEXT = sprintf("At most %d bytes, with no `#` after an odd number of double quotes, which wpa_supplicant reads as a comment. A write that sets it in mode sta, adhoc or mesh answers `conflict` when wpa_supplicant is built without EAP", STA_TEXT_MAX);
+const STA_LIST = sprintf("A read splits a stored string at any whitespace, as netifd does. wifi-scripts joins the entries with `;` into one text, which follows the rules of `subject_match`: at most %d bytes in all", STA_TEXT_MAX);
 
 return {
 	package: "wireless",
@@ -529,7 +675,11 @@ return {
 	validate: validate,
 	validate_new: validate_new,
 	sweep_errors: sweep_errors,
-	combination_errors: combination_errors,
+	stored_errors: stored_errors,
+	// A secret is shared with one server, so it does not follow the SSID to another one.
+	clear_on_switch: clear_on_switch,
+	other_names: OTHER_NAMES,
+	stored_options: stored_options,
 	rules: rules,
 	radios: radios,
 	openapi_singular: "wireless interface",
@@ -579,7 +729,7 @@ return {
 		encryption: { type: "string", enum: keys(VALID_ENCRYPTION), default: "none",
 		              description: "Security of the SSID. wifi-scripts sets up psk3 and psk3-mixed as sae and sae-mixed, and wpa-mixed as WPA and WPA2 with EAP. A forced cipher follows a `+`, as LuCI writes it. A write refuses wep with `conflict` unless the router sets WEP up. That needs the shell wifi-scripts, which OpenWrt builds only without `CONFIG_WIFI_SCRIPTS_UCODE`, and the daemon of the mode built with WEP: hostapd in mode ap, and wpa_supplicant in mode sta or adhoc. uapi asks `hostapd -vwep` or `wpa_supplicant -vwep`, as LuCI does. It refuses wep in mode mesh, which takes none. The ucode wifi-scripts, which OpenWrt builds by default, give the daemon no WEP key, and the SSID runs without encryption. The rule covers the wep-open and wep-shared that LuCI writes, and any stored value that starts with wep. A stored WEP value blocks every write of the SSID" },
 		key:        { type: "string", writeOnly: true,
-		              description: "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID" },
+		              description: "Encryption passphrase; accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored key, and an empty string removes it, unless the encryption needs a key. Required for every encryption other than none, wep and owe when no key is stored yet, which validate() enforces. A stored EAP SSID without a key, as LuCI writes it, is no error, and a write that changes the encryption to an EAP mode needs one, unless the section then holds `auth_secret` in mode ap or `eap_type` in another mode. It is not a schema conditional, because a read-modify-write body cannot carry a masked field. A key with a newline is refused, because wifi-scripts writes it into the daemon's config as one line. With psk, psk2, psk-mixed, sae, sae-mixed, sae-compat, psk3 or psk3-mixed, a write also refuses a key that the daemon refuses or misreads. In mode ap, the key must be 8 to 63 bytes, or 64 hex digits other than with plain sae. In mode sta or adhoc, other than with plain sae, the key must be 8 to 63 bytes with no control character, because wifi-scripts gives wpa_supplicant every key as a passphrase, a key of 64 hex digits too. In mode sta, adhoc or mesh, the key must not hold a `#` after an odd number of double quotes. uapi counts bytes. A write answers 422 while the stored key holds such a problem, also on a disabled SSID" },
 		has_key:    { type: "boolean", readOnly: true,
 		              description: "True if a key is configured (cleartext never returned)" },
 		disabled:   { type: "boolean", default: false,
@@ -632,6 +782,64 @@ return {
 		              description: "802.11w association SA query retry timeout of an access point, in time units of 1.024 ms, from 1 to 4294967295. It applies only with management frame protection. wifi-scripts stops the setup of the radio, with all its SSIDs, for a value outside the range on an enabled SSID, also without the protection. A write then refuses it, but passes on a disabled SSID." },
 		ocv:        { type: "integer", default: 0, "x-uapi-write": { enum: [ 0, 1, 2 ] },
 		              description: "Operating channel validation: 0 off, 1 on, 2 on with the workaround for stations that claim OCV and send no channel information. It needs management frame protection, which the ucode wifi-scripts turn on as optional on an access point when it is off. A write refuses 2 outside mode ap, as LuCI does, refuses 1 and 2 with `conflict` when the daemon of the mode is built without OCV, and refuses them in mode sta and adhoc while `ieee80211w` is 0, unless the encryption turns the protection on." },
+		auth_server: { type: [ "array", "null" ], items: { type: "string" },
+		              description: "RADIUS authentication servers of an access point, as IP addresses. netifd takes a list or words split at any whitespace, and a read gives an array. A write stores one server as a string, as LuCI does. hostapd tries the servers in order, all on `auth_port` with `auth_secret`. An enabled access point with an EAP `encryption` needs one, or hostapd refuses its whole config, and a write that leaves none is refused. A section that already has none takes other writes, and so does a PATCH of one with `eap_server`. A write refuses a host name, for which hostapd also refuses its whole config, and a stored one on an access point blocks each write that keeps it. On an access point without EAP, wifi-scripts also asks this server to accept each MAC address. " + SERVER_BUILD },
+		auth_port:  { type: "integer", default: 1812, "x-uapi-write": { minimum: 1, maximum: 65535 },
+		              description: "Port of the RADIUS authentication servers" },
+		auth_secret: { type: "string", writeOnly: true, "x-uapi-write": { maxLength: LINE_MAX },
+		              description: "Secret shared with the RADIUS authentication servers, accepted on write, masked on read. " + SERVER_SECRET("auth_server") },
+		has_auth_secret: { type: "boolean", readOnly: true,
+		              description: "True if auth_secret is configured (never returned)" },
+		acct_server: { type: [ "array", "null" ], items: { type: "string" },
+		              description: "RADIUS accounting servers of an access point, as IP addresses, read and stored as `auth_server` is. " + SERVER_BUILD },
+		acct_port:  { type: "integer", default: 1813, "x-uapi-write": { minimum: 1, maximum: 65535 },
+		              description: "Port of the RADIUS accounting servers" },
+		acct_secret: { type: "string", writeOnly: true, "x-uapi-write": { maxLength: LINE_MAX },
+		              description: "Secret shared with the RADIUS accounting servers, accepted on write, masked on read. " + SERVER_SECRET("acct_server") },
+		has_acct_secret: { type: "boolean", readOnly: true,
+		              description: "True if acct_secret is configured (never returned)" },
+		dynamic_vlan: { type: "integer", default: 0, "x-uapi-write": { enum: [ 0, 1, 2 ] },
+		              description: "VLAN of each station from the RADIUS server: 0 off, 1 optional, 2 required, which rejects a station without one. wifi-scripts stops the setup of the radio for another value" },
+		dae_client: { type: [ "string", "null" ], "x-uapi-clear-on-omit": true,
+		              description: "IP address of the host that can send Disconnect and CoA requests (RFC 5176) to an EAP access point. wifi-scripts opens `dae_port` only with both this and `dae_secret`" },
+		dae_port:   { type: "integer", default: 3799, "x-uapi-write": { minimum: 1, maximum: 65535 },
+		              description: "UDP port on which hostapd takes the requests of `dae_client`" },
+		dae_secret: { type: "string", writeOnly: true, "x-uapi-write": { maxLength: LINE_MAX },
+		              description: "Secret shared with `dae_client`, accepted on write, masked on read. " + SERVER_SECRET("dae_client") },
+		has_dae_secret: { type: "boolean", readOnly: true,
+		              description: "True if dae_secret is configured (never returned)" },
+		eap_type:   { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { enum: [ ...EAP_TYPES, null ] },
+		              description: "EAP method of a station with an EAP `encryption`. " + STA_VARIANT },
+		auth:       { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { enum: [ ...INNER_AUTHS, null ] },
+		              description: "Inner authentication of a station with `eap_type` ttls, peap or fast. Unset, wifi-scripts takes MSCHAPV2. PAP, CHAP and MSCHAP work only with ttls. uapi does not model the options of the inner certificate that EAP-TLS reads, such as `client_cert2`" },
+		identity:   { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "EAP identity of a station. " + STA_TEXT },
+		anonymous_identity: { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Identity that a station sends outside the TLS tunnel. " + STA_TEXT },
+		password:   { type: "string", writeOnly: true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "EAP password of a station, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored password, and an empty string removes it. A write that changes " + join(", ", map(STA_SERVER_FIELDS, (f) => "`" + f + "`")) + ", or changes `encryption` to an EAP mode from another one, removes it too, unless it sends the password, so that another server does not get it. " + STA_TEXT },
+		has_password: { type: "boolean", readOnly: true,
+		              description: "True if password is configured (never returned)" },
+		ca_cert:    { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Path on the router of the CA certificate that signs the certificate of the RADIUS server. Without it and `ca_cert_usesystem`, a station accepts any server and can give it the password. " + STA_TEXT },
+		ca_cert_usesystem: { type: "boolean", default: false,
+		              description: "Check the server against the CA bundle of the system in place of `ca_cert`. wifi-scripts ignores it when `/etc/ssl/certs/ca-certificates.crt` of the ca-bundle package is missing" },
+		client_cert: { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Path on the router of the client certificate, for `eap_type` tls. " + STA_TEXT },
+		private_key: { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Path on the router of the private key of `client_cert`. LuCI writes this option. The ucode wifi-scripts also read `priv_key`, which wins over it, and the shell ones read only `priv_key`. A read gives a stored `priv_key`, and a write of this field removes it. " + STA_TEXT },
+		private_key_passwd: { type: "string", writeOnly: true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Passphrase of `private_key`, accepted on write, masked on read. `priv_key_pwd` is to it what `priv_key` is to `private_key`. A null, or a write that leaves it out, keeps the stored one, and an empty string removes it. " + STA_TEXT },
+		has_private_key_passwd: { type: "boolean", readOnly: true,
+		              description: "True if private_key_passwd is configured (never returned)" },
+		subject_match: { type: [ "string", "null" ], "x-uapi-clear-on-omit": true, "x-uapi-write": { maxLength: STA_TEXT_MAX },
+		              description: "Text that the subject of the server certificate must hold, such as `/CN=wifi.example.com`. " + STA_TEXT },
+		altsubject_match: { type: [ "array", "null" ], items: { type: "string" },
+		              description: "Alternative names of which the server certificate must hold one, such as `DNS:wifi.example.com`. " + STA_LIST },
+		domain_match: { type: [ "array", "null" ], items: { type: "string" },
+		              description: "Full domain names of which the server certificate must hold one. " + STA_LIST },
+		domain_suffix_match: { type: [ "array", "null" ], items: { type: "string" },
+		              description: "Domain names of which one must be the name in the server certificate or a parent domain of it. " + STA_LIST },
 		r0kh:       { type: "array", items: { type: "string", "x-uapi-write": { maxLength: LINE_MAX } }, writeOnly: true,
 		              description: "802.11r R0 key holders as `<MAC>,<NAS id>,<key>` entries, accepted on write, masked on read. A null, or a write that leaves it out, keeps the stored entries, and an empty list removes them. An entry takes no newline and at most 1024 bytes, and while hostapd reads the lists, the form that hostapd parses. Unset with ft_psk_generate_local off, wifi-scripts derives one entry from the mobility domain and the key" },
 		has_r0kh:   { type: "boolean", readOnly: true,
