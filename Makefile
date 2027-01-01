@@ -235,7 +235,7 @@ lint-lock-audit:
 # defaulted field lands without the OpenAPI annotation that the
 # terraform-provider-uapi clear-on-omit work depends on.
 lint-defaults:
-	@$(UCODE) tests/lint_defaults.uc
+	@$(UCODE) -L src/lib tests/lint_defaults.uc
 
 lint-wire-names:
 	@$(UCODE) tests/lint_wire_names.uc

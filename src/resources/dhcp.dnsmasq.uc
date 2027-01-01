@@ -81,7 +81,7 @@ function toUci(json) {
 // dnsmasq 2.93 keeps a null name for each of these, and `--test` passes. The daemon then
 // segfaults on the first query that it forwards.
 function crashes_dnsmasq(name) {
-	return !match(name, /^[ -~]*$/) || length(name) > 1023 ||
+	return !match(name, /^[ -~]*$/) || length(replace(name, /\.$/, "")) > 253 ||
 		length(filter(split(name, "."), (label) => length(label) > 63)) > 0;
 }
 
@@ -94,7 +94,7 @@ function validate(json, conn, id) {
 				push(errs, { field: sprintf("%s[%d]", field, i), code: "invalid_format", message });
 	};
 	check("rebind_domain", (v) => length(filter(split(v, "/"), crashes_dnsmasq)) > 0,
-	      "must hold ASCII names with labels of at most 63 characters: dnsmasq crashes on any other");
+	      "must hold ASCII names of at most 253 characters, with labels of at most 63: dnsmasq crashes on any other");
 	check("bogusnxdomain", (v) => {
 		let a = replace(trim(v), /\/0+([0-9])/, "/$1");
 		return !values.is_valid_ip(a) && !values.is_valid_cidr_any(a);
@@ -162,18 +162,18 @@ return {
 		                     description: "Write each DNS query to syslog, with the address of the client. The log then holds the names that each client looks up, and older lines leave it sooner." },
 		nohosts:           { type: "boolean", default: false,
 		                     description: "Do not read `/etc/hosts`. The hosts files of `addnhosts` and of dnsmasq.init are still read." },
-		min_cache_ttl:     { "x-uapi-read-nullable": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
+		min_cache_ttl:     { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
 		                     description: "Seconds that dnsmasq keeps an answer in its cache at least, for an answer with a shorter TTL. dnsmasq takes a value above 3600 as 3600, and wins over `max_cache_ttl` with it. 0 or unset keeps the TTL." },
-		max_cache_ttl:     { "x-uapi-read-nullable": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
+		max_cache_ttl:     { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
 		                     description: "Seconds that dnsmasq keeps an answer in its cache at most. 0 or unset sets no limit." },
-		dnsforwardmax:     { "x-uapi-read-nullable": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
+		dnsforwardmax:     { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 2147483647 },
 		                     description: "DNS queries that can wait for an upstream server at the same time. dnsmasq takes 150 when it is unset. With 0, dnsmasq refuses every query that it would send upstream." },
-		ednspacket_max:    { "x-uapi-read-nullable": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 65535 },
+		ednspacket_max:    { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "integer", minimum: 0, "x-uapi-write": { maximum: 65535 },
 		                     description: "Largest EDNS UDP packet in bytes that dnsmasq takes and announces. dnsmasq takes 1232 when it is unset, and a value below 512 as 512. dnsmasq keeps only the low 16 bits of a stored value above 65535." },
-		queryport:         { "x-uapi-read-nullable": true, type: "integer", minimum: 0, maximum: 65535,
+		queryport:         { "x-uapi-read-nullable": true, "x-uapi-clear-on-omit": true, type: "integer", minimum: 0, maximum: 65535,
 		                     description: "Source port of every query to an upstream server. Unset, dnsmasq takes a random port for each, which protects against forged answers. 0 takes one port that the system chooses, without that protection. It must differ from `port`, which is 53 when it is unset, because dnsmasq otherwise forwards no query." },
 		rebind_domain:     { type: ["array", "null"], items: { type: "string", pattern: values.DNSMASQ_TEXT_RE },
-		                     description: "Domains whose upstream answers can hold a private address, each a dnsmasq `rebind-domain-ok`: a name such as `example.lan`, or several as `/a.lan/b.lan/`. A name covers its subdomains. dnsmasq.init reads it only while `rebind_protection` is true. A name with a label of more than 63 characters or a character outside ASCII is an error of the section, because dnsmasq crashes on the next query with it. Write such a name in its `xn--` form. dnsmasq.init passes only the entries of a list, so a stored option reads as null." },
+		                     description: "Domains whose upstream answers can hold a private address, each a dnsmasq `rebind-domain-ok`: a name such as `example.lan`, or several as `/a.lan/b.lan/`. A name covers its subdomains. dnsmasq.init reads it only while `rebind_protection` is true. A name of more than 253 characters, with a label of more than 63 or with a character outside ASCII is an error of the section, because dnsmasq crashes on the next query with it. Write such a name in its `xn--` form. dnsmasq.init passes only the entries of a list, so a stored option reads as null." },
 		addnhosts:         { type: ["array", "null"], items: { type: "string", pattern: values.DNSMASQ_TEXT_RE, "x-uapi-write": { pattern: HOSTS_FILE_RE } },
 		                     description: "Paths of more hosts files, or of directories of them, that dnsmasq reads and answers from. The jail of dnsmasq gets each path read-only. dnsmasq.init splits a path at whitespace and expands `*`, `?` and `[` for the jail, so a write refuses them. dnsmasq.init passes only the entries of a list, so a stored option reads as null." },
 		bogusnxdomain:     { type: ["array", "null"], items: { type: "string", pattern: values.DNSMASQ_TEXT_RE },

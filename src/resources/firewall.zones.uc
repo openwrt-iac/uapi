@@ -129,7 +129,7 @@ return {
 		           description: "Clamp MSS to PMTU for traffic in this zone. " + values.FW_BOOL_REFUSED },
 		log:     { "x-uapi-read-nullable": true, type: "integer", default: 0, "x-uapi-write": { minimum: 0 },
 		           description: "What to log, as a sum of bits: 1 for the packets that the zone rejects or drops, which LuCI calls the filter table, except those of a rule with `log` 0, and 2 for the packets that `mtu_fix` changes, which LuCI calls the mangle table. 0 logs nothing. A stored list or a value that is no number reads null and is an error of the section, because fw4 then skips the zone. A write of the field replaces such a value, and a null removes it." },
-		log_limit: { type: ["string", "null"],
+		log_limit: { type: ["string", "null"], "x-uapi-clear-on-omit": true,
 		             description: "The most log messages of the zone, " + values.LIMIT_FORM + " It also limits the log of a rule or redirect of the zone that has no `log_limit`." },
 	},
 };

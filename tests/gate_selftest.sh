@@ -390,6 +390,15 @@ json.dump(d, open(p, 'w'))
 EOF
 }
 
+mut_helper_flag_reads_fallback() {
+	python3 - <<'EOF'
+import pathlib
+p = pathlib.Path('src/lib/values.uc'); s = p.read_text()
+a = 'limit: string_or_null(section.limit)'
+assert a in s, 'read of limit not found'
+p.write_text(s.replace(a, 'limit: string_or_null(section.limit) ?? "1/second"', 1))
+EOF
+}
 mut_default_and_clear_on_omit() {
 	python3 - <<'EOF'
 import pathlib
@@ -424,7 +433,7 @@ mut_flag_row_unnamed() {
 	python3 - <<'EOF'
 import pathlib
 p = pathlib.Path('docs/resources.md'); s = p.read_text()
-a = 'The three policies carry `x-uapi-clear-on-omit`'
+a = 'The three policies and `log_limit` carry `x-uapi-clear-on-omit`'
 assert a in s, 'zone row not found'
 p.write_text(s.replace(a, 'The three policies carry no flag', 1))
 EOF
@@ -436,7 +445,7 @@ import pathlib
 p = pathlib.Path('docs/adding-a-resource.md'); s = p.read_text()
 a = 'The set today is\n'
 assert a in s, 'set sentence not found'
-p.write_text(s.replace(a, 'The set today is `dhcp/servers`,\n', 1))
+p.write_text(s.replace(a, 'The set today is `dhcp/odhcpd`,\n', 1))
 EOF
 }
 
@@ -444,9 +453,9 @@ mut_flag_row_unflagged() {
 	python3 - <<'EOF'
 import pathlib
 p = pathlib.Path('docs/resources.md'); s = p.read_text()
-a = '| `dhcp/servers` | `config dhcp` | '
-assert a in s, 'dhcp/servers row not found'
-p.write_text(s.replace(a, a + 'Its `dhcpv4` carries `x-uapi-clear-on-omit`. ', 1))
+a = '| `dhcp/odhcpd` (singleton) | `config odhcpd` | '
+assert a in s, 'dhcp/odhcpd row not found'
+p.write_text(s.replace(a, a + 'Its `leasedir` carries `x-uapi-clear-on-omit`. ', 1))
 EOF
 }
 
@@ -729,6 +738,7 @@ probe lint-defaults      "an unannotated shell_bool default"   "has fromUci defa
 probe lint-defaults      "an unannotated fw_bool default"      "has fromUci default true but"      mut_unannotated_fw_bool_default
 probe lint-defaults      "default and clear-on-omit together"  ""                                  mut_default_and_clear_on_omit
 probe lint-defaults      "a clear-on-omit read with a fallback" "its fromUci is not"               mut_clear_on_omit_reads_fallback
+probe lint-defaults      "a flag of a schema helper, read with a fallback" "for a section without options"  mut_helper_flag_reads_fallback
 probe lint-defaults      "a flagged resource left out of the set" "does not name \`sqm/queues\`"  mut_flag_set_misses_resource
 probe lint-defaults      "a flagged resource row without the flag" "does not say which of its fields" mut_flag_row_unnamed
 probe lint-defaults      "a flagged resource without a row"    "no row starts with"                mut_flag_row_missing
