@@ -525,8 +525,26 @@ t.describe('firewall.rules icmp_type', () => {
 			{ proto: [ 'icmp' ], src_ip: [ '10.0.0.0/8' ], icmp_type: [ 'timestamp-request' ] },
 			{ proto: [ 'icmp' ], src_ip: [ 'fd00::/8' ], dest_ip: [ 'lan' ], icmp_type: [ 'packet-too-big' ] },
 			{ proto: [ 'icmp' ], family: 'ipv4', dscp: 'CS1', icmp_type: [ 'timestamp-request' ] },
+			{ proto: [ 'icmp', 'icmpv6' ], src_ip: [ '10.0.0.0/8' ], icmp_type: [ 'timestamp-request' ] },
 		])
 			t.assert_deep_equal(gate(m), [], sprintf("%J", m));
+		t.assert_deep_equal(gate({ proto: [ 'icmp', 'icmpv6' ], family: 'ipv4', icmp_type: [ 'timestamp-request' ] }), conflict);
+		let c = box({ proto: [ 'icmp', 'icmpv6' ] });
+		c._state.uci.firewall.z.family = 'ipv4';
+		t.assert_equal(h.patch(c, ctx, 'r', { match: { icmp_type: [ 'timestamp-request' ] } }).status, 200);
+	});
+
+	t.it('counts a stored family any, with which fw4 renders both families, unless the write removes it', () => {
+		for (let any in [ 'any', 'all', '*' ]) {
+			let types = { icmp_type: [ 'timestamp-request' ] };
+			let on = (s) => box({ proto: 'icmp', family: any, ...s });
+			t.assert_equal(h.patch(on({}), ctx, 'r', { match: types }).status, 422, any);
+			t.assert_equal(h.patch(on({ src_ip: '10.0.0.0/8' }), ctx, 'r', { match: types }).status, 200, any);
+			t.assert_equal(h.patch(on({}), ctx, 'r', { match: { ...types, family: 'ipv4' } }).status, 200, any);
+			let c = on({});
+			t.assert_equal(h.replace(c, ctx, 'r', { target: 'ACCEPT', match: { src_zone: 'wan', proto: [ 'icmp' ], family: 'any', ...types } }).status, 200, any);
+			t.assert_equal(stored(c).family, null, any);
+		}
 	});
 
 	t.it('judges the types again when a write changes the addresses, the zone or the DSCP, or enables the rule', () => {

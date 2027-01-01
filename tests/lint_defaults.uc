@@ -208,6 +208,9 @@ function check_loaded(path) {
 			count++;
 			if (exists(p, "default"))
 				push(errors, sprintf("field '%s%s' carries both a default and \"x-uapi-clear-on-omit\"", at, name));
+			// network/interfaces shows its openvpn options only with that proto.
+			if (path != "src/resources/network.interfaces.uc" && !exists(read ?? {}, name))
+				push(errors, sprintf("field '%s%s' carries \"x-uapi-clear-on-omit\" but a read does not hold it", at, name));
 			if (read?.[name] != null)
 				push(errors, sprintf("field '%s%s' carries \"x-uapi-clear-on-omit\" but reads %J for a section without options, and a plain-Optional attribute needs null", at, name, read[name]));
 			if (index(type(p.type) == "array" ? p.type : [ p.type ], "null") < 0 && !p["x-uapi-read-nullable"])

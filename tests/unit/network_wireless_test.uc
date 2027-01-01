@@ -1560,6 +1560,12 @@ t.describe('wireless.interfaces 802.11k, 802.11v and 802.11w', () => {
 			c._state.uci.wireless.radio0 = { '.type': 'wifi-device', '.anonymous': false, type: 'mac80211', band: '2g' };
 			t.assert_deep_equal(map(ifaces.sweep(c)[0].errors, (e) => [ e.field, e.code, e.live ]), [ [ p[0], p[2], true ] ], p[0]);
 			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'other' }).status, 200, p[0]);
+			c._state.uci.wireless.w1.disabled = '1';
+			t.assert_deep_equal(fields(ifaces.patch(c, ctx, 'w1', { disabled: false })), [ [ p[0], p[2] ] ], p[0]);
+			t.assert_equal(ifaces.patch(c, ctx, 'w1', { ssid: 'third' }).status, 200, p[0]);
+			delete c._state.uci.wireless.w1.disabled;
+			c._state.uci.wireless.radio0.disabled = '1';
+			t.assert_equal(handler.make(widev, { tx }).patch(c, ctx, 'radio0', { disabled: false }).status, 422, p[0]);
 		}
 	});
 });
