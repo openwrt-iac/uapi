@@ -313,6 +313,24 @@ function timeout_errors(json) {
 	                     message: sprintf("must be 1 to %d: wifi-scripts stops the setup of the radio for another value", UINT32_MAX) }));
 }
 
+// netifd sets up an SSID on each radio that its device option names, and skips a radio that is
+// disabled, that has no type, or that uci does not hold.
+function radios(device) {
+	return words(device) ?? [];
+}
+
+function enabled_radios(json, conn) {
+	let enabled = {};
+	conn.uci_foreach("wireless", "wifi-device", function(s) {
+		if (!platform_bool(s.disabled, false) && type(s.type) == "string" && s.type != "") enabled[s['.name']] = true;
+	});
+	return filter(radios(json.device), (r) => enabled[r]);
+}
+
+function radio_on(json, conn) {
+	return conn == null || length(enabled_radios(json, conn)) > 0;
+}
+
 function validate(json, conn, id, delta) {
 	let errs = combination_errors(json, conn);
 	if (id == null) errs = filter(errs, (e) => !e.unsendable);
@@ -321,8 +339,10 @@ function validate(json, conn, id, delta) {
 		let stored = conn.uci_get("wireless", id);
 		let view = stored ? fromUci(stored, null) : {};
 		let old = stored ? combination_errors(view, conn) : [];
+		let new_radio = length(filter(enabled_radios(json, conn), (r) => !(r in radios(view.device)))) > 0;
 		errs = filter(errs, (e) => (json[e.field] !== view[e.field]) ? !e.unsendable
-		              : !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
+		              : (e.live && new_radio)
+		                || !length(filter(old, (o) => o.field == e.field && (o.live || !e.live))));
 	}
 
 	values.require_present(errs, json, "device");
@@ -482,21 +502,6 @@ function rules(json, radio_on, conn) {
 	return errs;
 }
 
-// netifd sets up an SSID on each radio that its device option names, and skips a radio that is
-// disabled, that has no type, or that uci does not hold.
-function radios(device) {
-	return words(device) ?? [];
-}
-
-function radio_on(json, conn) {
-	if (conn == null) return true;
-	let enabled = {};
-	conn.uci_foreach("wireless", "wifi-device", function(s) {
-		if (!platform_bool(s.disabled, false) && type(s.type) == "string" && s.type != "") enabled[s['.name']] = true;
-	});
-	return length(filter(radios(json.device), (r) => enabled[r])) > 0;
-}
-
 function validate_new(json, conn) {
 	return rules(json, radio_on(json, conn), conn);
 }
@@ -506,7 +511,8 @@ function validate_new(json, conn) {
 function sweep_errors(section, conn) {
 	let json = fromUci(section, null);
 	let radio = radio_on(json, conn);
-	let errs = map(filter(combination_errors(json, conn), (e) => !e.luci), (e) => ({ ...e, live: e.live && radio }));
+	let errs = map(filter(combination_errors(json, conn), (e) => !e.luci),
+	               (e) => ({ field: e.field, code: e.code, message: e.message, live: e.live && radio }));
 	if (json.disabled === true)
 		for (let e in timeout_errors(json)) push(errs, { ...e, live: false });
 	return errs;
@@ -577,7 +583,7 @@ return {
 		has_key:    { type: "boolean", readOnly: true,
 		              description: "True if a key is configured (cleartext never returned)" },
 		disabled:   { type: "boolean", default: false,
-		              description: "Disable this iface at boot. wifi-scripts sets an SSID up only while it has a `mode`, the SSID and a radio that `device` names are enabled, and that radio has a `type`, and the daemons read its values only then. A write sets the SSID up when it enables the SSID on an enabled radio, or moves an enabled SSID from a radio that is off or missing to an enabled one. A move between two enabled radios is not checked. wireless/devices refuses a write that turns a radio on while an enabled SSID of the radio with a `mode` holds a value that wifi-scripts or a daemon refuses, as the other fields describe" },
+		              description: "Disable this iface at boot. wifi-scripts sets an SSID up only while it has a `mode`, the SSID and a radio that `device` names are enabled, and that radio has a `type`, and the daemons read its values only then. A write sets the SSID up when it enables the SSID on an enabled radio, or moves an enabled SSID from a radio that is off or missing to an enabled one. A move between two enabled radios is checked only for the stored options that block no other write, such as `time_advertisement`. wireless/devices refuses a write that turns a radio on while an enabled SSID of the radio with a `mode` holds a value that wifi-scripts or a daemon refuses, as the other fields describe" },
 		hidden:     { type: "boolean", default: false,
 		              description: "Suppress SSID in beacon frames" },
 		isolate:    { type: "boolean", default: false,

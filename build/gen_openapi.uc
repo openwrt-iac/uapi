@@ -1093,7 +1093,7 @@ function build_paths() {
 	paths["/uapi/diagnostics"] = {
 		"get": {
 			"summary": "Operational snapshot (lock state, uptime, loaded resources)",
-			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
+			"description": "Scope: uapi:diagnostics:ro (or *:ro). With `?validate=1` the response also carries the validation sweep, which walks every section the token may read and reports each one that holds an error, also where the daemon does not read the value yet. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. The sweep is opt-in because it reads the whole configuration and this endpoint is normally polled.",
 			"parameters": [
 				{ "name": "validate", "in": "query", "required": false,
 				  "schema": { "type": "string", "enum": ["1"] },
@@ -1546,7 +1546,7 @@ function build_schemas() {
 				// The three sweep fields appear together, and only with ?validate=1.
 				"invalid_sections": {
 					"type": "array",
-					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, and a `dhcp/odhcpd` field that a later `config odhcpd` section sets. A write answers 2xx for those. Present only with ?validate=1.",
+					"description": "Sections that hold an error. Each write of such a section answers 422 until it fixes each error, except for an error that a write does not judge, which only the sweep lists: a `network/wireguard_peers` peer that keeps its interface down, a `dhcp/odhcpd` field that a later `config odhcpd` section sets, a stored `bss_transition`, `wnm_sleep_mode`, `wnm_sleep_mode_no_keys`, `proxy_arp`, `ocv`, `ieee80211w`, `time_advertisement` or `time_zone` of `wireless/interfaces` that stops the daemon or the radio, as long as the write does not change the option, enable the SSID or put it on another enabled radio, and a stored `ieee80211w_max_timeout` or `ieee80211w_retry_timeout` of an SSID that stays disabled. A write answers 2xx for those. Present only with ?validate=1.",
 					"items": {
 						"type": "object",
 						"required": ["resource", "id", "managed", "errors"],
@@ -1566,7 +1566,7 @@ function build_schemas() {
 									                      "read_only", "unreadable", "sweep_failed"] },
 									"message": { "type": "string" },
 									"live":    { "type": "boolean",
-									             "description": "Present on an error of a rule on what a daemon reads. false means that the daemon does not read the value yet, for example because the section is disabled. A write is refused for the error either way." },
+									             "description": "Present on an error of a rule on what a daemon reads. false means that the daemon does not read the value yet, for example because the section is disabled. A write is refused for the error either way, except for an error that only the sweep lists." },
 								},
 							} },
 						},

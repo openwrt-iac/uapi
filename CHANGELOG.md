@@ -68,10 +68,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   leaves one out removes it, as it did before. A write that turns on an option
   that the installed hostapd or wpa_supplicant is built without answers 422
   `conflict`, and so does one that enables an SSID or a radio which holds such
-  an option. An enabled SSID on which uci holds one of the two timeouts outside
-  1 to 4294967295, for which wifi-scripts stops the radio, answers 422
-  `out_of_range` to a write that keeps it, under the broken-state carve-out of
-  `docs/versioning.md`. (#537) (#544)
+  an option, or that puts such an SSID on another enabled radio. An enabled SSID
+  on which uci holds one of the two timeouts outside 1 to 4294967295, for which
+  wifi-scripts stops the radio, answers 422 `out_of_range` to a write that keeps
+  it, under the broken-state carve-out of `docs/versioning.md`. (#537) (#544)
+  (#545)
 - **The new fields that take one value and read null when unset carry
   `x-uapi-clear-on-omit`**, so a Terraform user who removes one from the
   configuration removes it from the router. Two stock rules, Allow-ICMPv6-Input
